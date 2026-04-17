@@ -1,8 +1,22 @@
 import { Router, type IRouter } from "express";
 import healthRouter from "./health";
+import authRouter from "./auth";
+import adminRouter from "./admin";
+import linkRouter from "./link";
+import anthropicRouter from "./anthropic/index";
+import claudeProxyRouter from "./claude-proxy";
+import { requireAuth } from "../middlewares/require-auth";
 
 const router: IRouter = Router();
 
+// Public
 router.use(healthRouter);
+router.use(authRouter);
+router.use(claudeProxyRouter);
+
+// Authenticated
+router.use(linkRouter);
+router.use(adminRouter);
+router.use(requireAuth, anthropicRouter);
 
 export default router;

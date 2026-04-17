@@ -1,0 +1,693 @@
+import { Bot, InputFile, InlineKeyboard } from "grammy";
+import OpenAI from "openai";
+import { eq, asc, and, gt } from "drizzle-orm";
+import { db } from "@workspace/db";
+import { conversations, messages, settings, telegramBindings, linkCodes, users } from "@workspace/db";
+void users;
+import { isAgentConnected } from "./agent-ws";
+import { initApprovalHandler } from "./agent-approval";
+import { runOpenCodeLoop, stopRun, STOPPED_SENTINEL } from "./services/opencode-executor";
+import { downloadTelegramFile, transcribeAudio, synthesizeSpeech } from "./services/voice-service";
+import { sendEmail, accountApprovedEmail, accountRejectedEmail } from "./lib/email";
+
+const CLAUDE_MODELS = new Set(["claude-sonnet-4-6", "claude-haiku-4-5", "claude-opus-4-6"]);
+const TG_DEFAULT_MODEL = "claude-sonnet-4-6";
+const MAX_TG_MSG = 4000;
+
+// ── Available AI models (shown in /model menu) ─────────────────────────────
+// `id` is what gets stored in conversations.model and routed by CLAUDE_MODELS.
+// Two pages so the inline keyboard stays compact: "main" (Claude + GPT-4o)
+// and "more" (free OpenRouter models).
+// Badges mirror the web model picker (chat-area.tsx). Keep these in sync.
+type ModelBadge = "best" | "default" | "free" | "new";
+type ModelEntry = { id: string; label: string; badge?: ModelBadge };
+
+const MAIN_MODELS: ModelEntry[] = [
+  { id: "claude-sonnet-4-6", label: "🧠 Claude Sonnet 4.6", badge: "default" },
+  { id: "claude-haiku-4-5",  label: "⚡ Claude Haiku 4.5" },
+  { id: "claude-opus-4-6",   label: "🚀 Claude Opus 4.6",   badge: "best" },
+  { id: "openai/gpt-4o",     label: "💎 GPT-4o",            badge: "best" },
+];
+
+const EXTRA_MODELS: ModelEntry[] = [
+  { id: "openai/gpt-oss-120b:free",  label: "🧪 GPT-OSS 120B",   badge: "free" },
+  { id: "google/gemini-2.5-flash",   label: "✨ Gemini 2.5 Flash", badge: "new" },
+  { id: "minimax/minimax-m2.5:free", label: "💬 MiniMax M2.5",   badge: "free" },
+];
+
+function formatModelLabel(m: ModelEntry): string {
+  return m.badge ? `${m.label} · ${m.badge}` : m.label;
+}
+
+const AVAILABLE_MODELS: ModelEntry[] = [...MAIN_MODELS, ...EXTRA_MODELS];
+
+function buildModelKeyboard(page: "main" | "more", currentModelId: string): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  const list = page === "main" ? MAIN_MODELS : EXTRA_MODELS;
+  for (const m of list) {
+    const marker = m.id === currentModelId ? "✓ " : "";
+    kb.text(`${marker}${formatModelLabel(m)}`, `model:${m.id}`).row();
+  }
+  if (page === "main") {
+    kb.text("➕ More models", "model_page:more");
+  } else {
+    kb.text("⬅️ Back", "model_page:main");
+  }
+  return kb;
+}
+
+function buildModelMessage(page: "main" | "more", currentModelId: string): string {
+  const heading = page === "main"
+    ? "🤖 <b>Choose an AI model</b>"
+    : "🤖 <b>More models</b> (free, via OpenRouter)";
+  return `${heading}\n\nCurrent: <code>${escapeHtml(currentModelId)}</code>`;
+}
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+// /stop and natural-language stop keywords. Matched case-insensitively against
+// the full trimmed message — we don't want "stop the music" to abort a task.
+const STOP_KEYWORDS_EN = new Set([
+  "/stop", "stop", "thamo", "thamao", "bondho", "bondho koro", "bondhokoro",
+]);
+const STOP_KEYWORDS_BN = new Set(["থামো", "থামাও", "বন্ধ", "বন্ধ করো"]);
+const BANGLA_RE = /[\u0980-\u09FF]/;
+
+function isStopCommand(text: string): { stop: boolean; isBangla: boolean } {
+  const t = text.trim().toLowerCase();
+  if (STOP_KEYWORDS_EN.has(t)) return { stop: true, isBangla: false };
+  if (STOP_KEYWORDS_BN.has(text.trim())) return { stop: true, isBangla: true };
+  return { stop: false, isBangla: BANGLA_RE.test(text) };
+}
+
+async function handleStopIfRequested(
+  text: string,
+  chatId: string,
+  reply: (msg: string) => Promise<unknown>
+): Promise<boolean> {
+  const { stop, isBangla } = isStopCommand(text);
+  if (!stop) return false;
+  const wasRunning = stopRun(chatId);
+  if (wasRunning) {
+    // Persist a marker in conversation history so a later "continue" sees
+    // that the previous turn was halted by the user, not completed.
+    try {
+      const conv = await getOrCreateConversation(chatId);
+      await db.insert(messages).values({
+        conversationId: conv.id,
+        role: "assistant",
+        content: "[stopped by user]",
+      });
+    } catch (err) {
+      console.error("[Telegram] Failed to persist stop marker:", err);
+    }
+    await reply(isBangla ? "কাজ বন্ধ করা হলো।" : "Task stopped.");
+  } else {
+    await reply(isBangla ? "চলমান কোনো কাজ নেই।" : "Nothing to stop.");
+  }
+  return true;
+}
+
+function buildHelpMessage(): string {
+  return (
+    `🤖 <b>Pit AI — Your Remote PC Assistant</b>\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🇬🇧 <b>English</b>\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `I can control your Windows PC directly from Telegram — open apps, click buttons, type text, run commands, and more.\n\n` +
+    `<b>📋 Commands</b>\n` +
+    `• /start  — Start the bot\n` +
+    `• /help   — Show this help\n` +
+    `• /model  — Switch AI model (Claude, GPT-4o)\n` +
+    `• /status — Show PC Agent connection status\n` +
+    `• /reset  — Clear conversation history\n\n` +
+    `<b>💡 Examples</b>\n` +
+    `• "Open Chrome and search for cats"\n` +
+    `• "Play Cinnamon Girl on Spotify"\n` +
+    `• "Type Hello World in Notepad"\n` +
+    `• "Show me a screenshot"\n` +
+    `• "Shutdown my PC in 5 minutes"\n\n` +
+    `<b>🎙 Voice messages</b> are also supported — just speak your command.\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `🇧🇩 <b>বাংলা</b>\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `আমি Telegram থেকে সরাসরি আপনার Windows PC কন্ট্রোল করতে পারি — অ্যাপ খোলা, বাটন ক্লিক, টাইপ করা, কমান্ড চালানো সব কিছু।\n\n` +
+    `<b>📋 কমান্ড সমূহ</b>\n` +
+    `• /start  — বট চালু করুন\n` +
+    `• /help   — সাহায্য দেখুন\n` +
+    `• /model  — AI মডেল পরিবর্তন করুন\n` +
+    `• /status — PC কানেকশন স্ট্যাটাস দেখুন\n` +
+    `• /reset  — কথোপকথন মুছে ফেলুন\n\n` +
+    `<b>💡 উদাহরণ</b>\n` +
+    `• "Chrome খোলো এবং বিড়ালের ছবি খুঁজে দাও"\n` +
+    `• "Spotify-এ Cinnamon Girl চালাও"\n` +
+    `• "Notepad-এ Hello World টাইপ করো"\n` +
+    `• "স্ক্রিনশট দেখাও"\n\n` +
+    `<b>🎙 ভয়েস মেসেজ</b> পাঠালেও কাজ করবে — শুধু কথা বলুন।\n\n` +
+    `━━━━━━━━━━━━━━━━━━━━\n` +
+    `⚠️ Make sure your PC Agent is running. Use /status to check.`
+  );
+}
+
+function splitMessage(text: string): string[] {
+  if (text.length <= MAX_TG_MSG) return [text];
+  const chunks: string[] = [];
+  let remaining = text;
+  while (remaining.length > 0) {
+    chunks.push(remaining.slice(0, MAX_TG_MSG));
+    remaining = remaining.slice(MAX_TG_MSG);
+  }
+  return chunks;
+}
+
+async function getOrCreateSettings() {
+  const [row] = await db.select().from(settings).where(eq(settings.id, 1));
+  if (row) return row;
+  const [created] = await db
+    .insert(settings)
+    .values({ id: 1, systemPrompt: "" })
+    .returning();
+  return created;
+}
+
+async function getBoundUserId(chatId: string): Promise<number | null> {
+  // Only return a userId if the bound user exists AND is active.
+  // Pending/rejected/deleted users must be treated as unlinked.
+  const [row] = await db
+    .select({ userId: users.id, status: users.status })
+    .from(telegramBindings)
+    .innerJoin(users, eq(users.id, telegramBindings.userId))
+    .where(eq(telegramBindings.telegramChatId, chatId));
+  if (!row || row.status !== "active") return null;
+  return row.userId;
+}
+
+async function getOrCreateConversation(chatId: string) {
+  const [existing] = await db
+    .select()
+    .from(conversations)
+    .where(eq(conversations.telegramChatId, chatId));
+  if (existing) return existing;
+
+  const userId = await getBoundUserId(chatId);
+  const [created] = await db
+    .insert(conversations)
+    .values({
+      title: `Telegram ${chatId}`,
+      model: TG_DEFAULT_MODEL,
+      telegramChatId: chatId,
+      userId: userId ?? null,
+    })
+    .returning();
+  return created;
+}
+
+const PIT_AI_SITE_URL =
+  process.env.PIT_AI_SITE_URL ||
+  (process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : "https://pit-ai.replit.app");
+
+const UNLINKED_HINT_EN =
+  "🔒 Please link your Pit AI account first.\n\n" +
+  `1. Open <a href="${PIT_AI_SITE_URL}">${PIT_AI_SITE_URL}</a> and sign in\n` +
+  "2. Click \"Link Telegram\" — you'll get a 6-digit code\n" +
+  "3. Send it here as: <code>/link 123456</code>";
+
+async function consumeLinkCode(code: string): Promise<number | null> {
+  const now = new Date();
+  // Atomic single-statement claim: only one concurrent caller wins the row.
+  const claimed = await db
+    .update(linkCodes)
+    .set({ used: true })
+    .where(
+      and(eq(linkCodes.code, code), eq(linkCodes.used, false), gt(linkCodes.expiresAt, now)),
+    )
+    .returning({ userId: linkCodes.userId });
+  return claimed[0]?.userId ?? null;
+}
+
+// ── Simple chat (OpenRouter / non-Claude models) ───────────────────────────
+async function simpleChat(
+  convId: number,
+  model: string,
+  systemPrompt: string
+): Promise<string> {
+  const openrouter = new OpenAI({
+    apiKey: process.env.OPENROUTER_API_KEY,
+    baseURL: "https://openrouter.ai/api/v1",
+  });
+
+  const allMessages = await db
+    .select()
+    .from(messages)
+    .where(eq(messages.conversationId, convId))
+    .orderBy(asc(messages.createdAt));
+
+  const chatMessages = allMessages.map((m) => ({
+    role: m.role as "user" | "assistant",
+    content: m.content,
+  }));
+
+  const openRouterMessages = systemPrompt
+    ? [{ role: "system" as const, content: systemPrompt }, ...chatMessages]
+    : chatMessages;
+
+  const response = await openrouter.chat.completions.create({
+    model,
+    max_tokens: 2048,
+    messages: openRouterMessages,
+  });
+
+  return response.choices[0]?.message?.content ?? "";
+}
+
+// ── Bot startup ────────────────────────────────────────────────────────────
+export function startTelegramBot() {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) {
+    console.log("[Telegram] TELEGRAM_BOT_TOKEN not set — bot disabled.");
+    return;
+  }
+
+  const bot = new Bot(token);
+
+  initApprovalHandler(bot);
+
+  // Register the command list shown in Telegram's "/" menu
+  bot.api
+    .setMyCommands([
+      { command: "start",  description: "Start the bot" },
+      { command: "help",   description: "Show help (Bangla + English)" },
+      { command: "model",  description: "Switch AI model" },
+      { command: "status", description: "Show PC Agent status" },
+      { command: "reset",  description: "Clear conversation history" },
+      { command: "stop",   description: "Stop the current task" },
+      { command: "link",   description: "Link this chat to a Pit AI account" },
+    ])
+    .catch((err) => console.error("[Telegram] setMyCommands failed:", err));
+
+  // ── /model callback handler ─────────────────────────────────────────────
+  // Inline keyboard buttons send `callback_data: "model:<id>"`.
+  // initApprovalHandler ignores anything not prefixed approve:/deny: so this
+  // does not collide with the approval system.
+  bot.on("callback_query:data", async (ctx) => {
+    const data = ctx.callbackQuery.data ?? "";
+
+    // ── User approval / rejection (owner-only) ──────────────────────────────
+    if (data.startsWith("uapprove:") || data.startsWith("ureject:")) {
+      await ctx.answerCallbackQuery().catch(() => {});
+      const ownerChatId = process.env.OWNER_TELEGRAM_CHAT_ID || process.env.OWNER_CHAT_ID;
+      const fromId = String(ctx.from?.id ?? "");
+      if (!ownerChatId || fromId !== ownerChatId) {
+        await ctx.reply("⛔ Only the owner can approve or reject signups.");
+        return;
+      }
+      const isApprove = data.startsWith("uapprove:");
+      const userId = Number(data.split(":")[1]);
+      if (!Number.isFinite(userId)) return;
+
+      const [target] = await db.select().from(users).where(eq(users.id, userId));
+      if (!target) {
+        await ctx.editMessageText("⚠️ User not found.").catch(() => {});
+        return;
+      }
+
+      if (isApprove) {
+        await db
+          .update(users)
+          .set({ status: "active", approvedAt: new Date(), rejectedAt: null })
+          .where(eq(users.id, userId));
+        await ctx
+          .editMessageText(`✅ Approved <code>${escapeHtml(target.email)}</code> (user #${userId})`, {
+            parse_mode: "HTML",
+          })
+          .catch(() => {});
+        // Notify the user their account is now active. Fire-and-forget —
+        // a transient email failure must not break the approval flow.
+        void sendEmail({ to: target.email, ...accountApprovedEmail() });
+      } else {
+        // Capture the email before deletion so we can still notify them.
+        const rejectedEmail = target.email;
+        // Reject = delete the signup entirely (cascades to sessions,
+        // link_codes, telegram_bindings, and nulls out conversations).
+        await db.delete(users).where(eq(users.id, userId));
+        await ctx
+          .editMessageText(`❌ Rejected & deleted <code>${escapeHtml(rejectedEmail)}</code> (user #${userId})`, {
+            parse_mode: "HTML",
+          })
+          .catch(() => {});
+        void sendEmail({ to: rejectedEmail, ...accountRejectedEmail() });
+      }
+      return;
+    }
+
+    // ── Page switch (More models / Back) ────────────────────────────────────
+    if (data.startsWith("model_page:")) {
+      await ctx.answerCallbackQuery().catch(() => {});
+      const page = data.slice("model_page:".length) === "more" ? "more" : "main";
+      const chatId = String(ctx.callbackQuery.message?.chat.id ?? ctx.chat?.id ?? "");
+      if (!chatId) return;
+      const conv = await getOrCreateConversation(chatId);
+      try {
+        await ctx.editMessageText(buildModelMessage(page, conv.model), {
+          parse_mode: "HTML",
+          reply_markup: buildModelKeyboard(page, conv.model),
+        });
+      } catch {
+        // ignore "message is not modified" and similar
+      }
+      return;
+    }
+
+    if (!data.startsWith("model:")) return;
+
+    // Always answer the callback FIRST so the loading spinner clears
+    // immediately, even if the DB write below is slow.
+    await ctx.answerCallbackQuery().catch(() => {});
+
+    const modelId = data.slice("model:".length);
+    const model = AVAILABLE_MODELS.find((m) => m.id === modelId);
+    if (!model) {
+      await ctx.reply("⚠️ Unknown model.");
+      return;
+    }
+
+    const chatId = String(ctx.callbackQuery.message?.chat.id ?? ctx.chat?.id ?? "");
+    if (!chatId) return;
+
+    const conv = await getOrCreateConversation(chatId);
+    await db
+      .update(conversations)
+      .set({ model: model.id })
+      .where(eq(conversations.id, conv.id));
+
+    try {
+      await ctx.editMessageText(
+        `✅ Model switched to <b>${escapeHtml(formatModelLabel(model))}</b> successfully!`,
+        { parse_mode: "HTML" }
+      );
+    } catch {
+      await ctx.reply(`✅ Model switched to ${formatModelLabel(model)} successfully!`);
+    }
+  });
+
+  bot.on("message:text", async (ctx) => {
+    const text = ctx.message.text.trim();
+    const chatId = String(ctx.chat.id);
+
+    // /stop (and Bangla equivalents) — must run BEFORE the AI loop so it can
+    // abort an in-flight run instead of being queued behind it.
+    if (await handleStopIfRequested(text, chatId, (msg) => ctx.reply(msg))) {
+      return;
+    }
+
+    // Handle /help
+    if (text === "/help" || text.startsWith("/help ") || text === "/start" || text.startsWith("/start ")) {
+      await ctx.reply(buildHelpMessage(), { parse_mode: "HTML" });
+      return;
+    }
+
+    // Handle /link <code>
+    if (text === "/link" || text.startsWith("/link ") || text.startsWith("/link@")) {
+      const parts = text.split(/\s+/);
+      const code = (parts[1] ?? "").trim();
+      if (!/^\d{6}$/.test(code)) {
+        await ctx.reply(
+          "Usage: <code>/link 123456</code>\n\nGet your 6-digit code from the Pit AI web app.",
+          { parse_mode: "HTML" }
+        );
+        return;
+      }
+
+      // Already linked?
+      const existingUserId = await getBoundUserId(chatId);
+      if (existingUserId) {
+        await ctx.reply("✅ This Telegram chat is already linked to a Pit AI account.");
+        return;
+      }
+
+      const userId = await consumeLinkCode(code);
+      if (!userId) {
+        await ctx.reply("⚠️ Invalid or expired code. Generate a new one from the web app.");
+        return;
+      }
+
+      // Bind it.
+      try {
+        await db.insert(telegramBindings).values({
+          userId,
+          telegramChatId: chatId,
+          telegramUsername: ctx.from?.username ?? null,
+        });
+      } catch (err: any) {
+        // Could fail if userId already bound to a different chat.
+        await ctx.reply("⚠️ This account is already linked to a different Telegram chat.");
+        return;
+      }
+
+      // Backfill any existing telegram-originated conversations for this chat.
+      await db
+        .update(conversations)
+        .set({ userId })
+        .where(eq(conversations.telegramChatId, chatId));
+
+      await ctx.reply("🎉 Account linked! You can now chat with Pit AI here.");
+      return;
+    }
+
+    // Gate: every other message requires an active binding.
+    {
+      const boundUserId = await getBoundUserId(chatId);
+      if (!boundUserId) {
+        await ctx.reply(UNLINKED_HINT_EN, { parse_mode: "HTML" });
+        return;
+      }
+    }
+
+    // Handle /model — show inline keyboard of available models
+    if (text === "/model" || text.startsWith("/model ")) {
+      const conv = await getOrCreateConversation(chatId);
+      await ctx.reply(buildModelMessage("main", conv.model), {
+        parse_mode: "HTML",
+        reply_markup: buildModelKeyboard("main", conv.model),
+      });
+      return;
+    }
+
+    // Handle /status
+    if (text === "/status" || text.startsWith("/status ")) {
+      const conv = await getOrCreateConversation(chatId);
+      const connected = isAgentConnected();
+      await ctx.reply(
+        `📊 <b>Pit Agent Status</b>\n\n` +
+          `🤖 Model: <code>${conv.model}</code>\n` +
+          `💻 PC Agent: ${connected ? "🟢 Connected" : "🔴 Not connected"}\n` +
+          `🛠 Tools: ${connected ? "Available" : "Unavailable — start the PC Agent on your Windows PC"}`,
+        { parse_mode: "HTML" }
+      );
+      return;
+    }
+
+    // Handle /reset
+    if (text === "/reset" || text.startsWith("/reset ")) {
+      const conv = await getOrCreateConversation(chatId);
+      await db.delete(messages).where(eq(messages.conversationId, conv.id));
+      await ctx.reply("✅ Conversation history cleared. Starting fresh!");
+      return;
+    }
+
+    // Skip other slash commands
+    if (text.startsWith("/")) return;
+
+    // ── Regular message ────────────────────────────────────────────────────
+    await ctx.replyWithChatAction("typing");
+
+    try {
+      const conv = await getOrCreateConversation(chatId);
+      const appSettings = await getOrCreateSettings();
+      const systemPrompt = appSettings.systemPrompt.trim();
+
+      // Save user message to DB
+      await db.insert(messages).values({
+        conversationId: conv.id,
+        role: "user",
+        content: text,
+      });
+
+      let reply: string;
+
+      if (CLAUDE_MODELS.has(conv.model)) {
+        reply = await runOpenCodeLoop({
+          convId: conv.id,
+          model: conv.model,
+          systemPrompt,
+          bot,
+          chatId,
+          userText: text,
+        });
+      } else {
+        reply = await simpleChat(conv.id, conv.model, systemPrompt);
+      }
+
+      // /stop already replied + persisted the stop marker — bail silently.
+      if (reply === STOPPED_SENTINEL) return;
+
+      if (!reply) {
+        await ctx.reply("Sorry, I couldn't generate a response. Please try again.");
+        return;
+      }
+
+      // Save assistant message to DB
+      await db.insert(messages).values({
+        conversationId: conv.id,
+        role: "assistant",
+        content: reply,
+      });
+
+      for (const chunk of splitMessage(reply)) {
+        await ctx.reply(chunk);
+      }
+    } catch (err: any) {
+      const conv = await getOrCreateConversation(chatId).catch(() => null);
+      const modelTag = conv?.model ? ` (model: ${conv.model})` : "";
+      const detail =
+        err?.response?.data?.error?.message ||
+        err?.error?.message ||
+        err?.message ||
+        String(err);
+      console.error(`[Telegram] Error handling message${modelTag}:`, err);
+      await ctx.reply(
+        `⚠️ Error${modelTag}: ${detail}\n\nTip: switch model with /model or /reset to clear history.`
+      );
+    }
+  });
+
+  bot.on("message:voice", async (ctx) => {
+    const chatId = String(ctx.chat.id);
+
+    // Voice messages also require linking.
+    const boundUserId = await getBoundUserId(chatId);
+    if (!boundUserId) {
+      await ctx.reply(UNLINKED_HINT_EN, { parse_mode: "HTML" });
+      return;
+    }
+
+    try {
+      await ctx.replyWithChatAction("record_voice");
+    } catch (_) {}
+
+    try {
+      const fileInfo = await bot.api.getFile(ctx.message.voice.file_id);
+      const fileUrl = `https://api.telegram.org/file/bot${token}/${fileInfo.file_path}`;
+
+      const audioBuffer = await downloadTelegramFile(fileUrl);
+
+      let transcription: string;
+      try {
+        transcription = await transcribeAudio(audioBuffer, async () => {
+          await ctx.reply("🎙 Transcribing your voice message, please wait...");
+        });
+      } catch (err) {
+        console.error("[Telegram] Transcription failed:", err);
+        await ctx.reply("Sorry, I couldn't transcribe your voice message. Please try again.");
+        return;
+      }
+
+      if (!transcription) {
+        await ctx.reply("Sorry, I couldn't understand the audio. Please try again.");
+        return;
+      }
+
+      await ctx.reply(`🎙 Heard: ${transcription}`);
+
+      // Honour a spoken "stop" too.
+      if (await handleStopIfRequested(transcription, chatId, (msg) => ctx.reply(msg))) {
+        return;
+      }
+
+      const conv = await getOrCreateConversation(chatId);
+      const appSettings = await getOrCreateSettings();
+      const systemPrompt = appSettings.systemPrompt.trim();
+
+      await db.insert(messages).values({
+        conversationId: conv.id,
+        role: "user",
+        content: transcription,
+      });
+
+      await ctx.replyWithChatAction("typing");
+
+      let reply: string;
+      if (CLAUDE_MODELS.has(conv.model)) {
+        reply = await runOpenCodeLoop({
+          convId: conv.id,
+          model: conv.model,
+          systemPrompt,
+          bot,
+          chatId,
+          userText: transcription,
+        });
+      } else {
+        reply = await simpleChat(conv.id, conv.model, systemPrompt);
+      }
+
+      // /stop already replied + persisted the stop marker — bail silently.
+      if (reply === STOPPED_SENTINEL) return;
+
+      if (!reply) {
+        await ctx.reply("Sorry, I couldn't generate a response. Please try again.");
+        return;
+      }
+
+      await db.insert(messages).values({
+        conversationId: conv.id,
+        role: "assistant",
+        content: reply,
+      });
+
+      for (const chunk of splitMessage(reply)) {
+        await ctx.reply(chunk);
+      }
+
+      try {
+        const mp3Buffer = await synthesizeSpeech(reply);
+        if (mp3Buffer) {
+          await bot.api.sendVoice(chatId, new InputFile(mp3Buffer, "reply.mp3"));
+        }
+      } catch (ttsErr) {
+        console.error("[Telegram] TTS/sendVoice failed (non-fatal):", ttsErr);
+      }
+    } catch (err) {
+      console.error("[Telegram] Error handling voice message:", err);
+      await ctx.reply("An error occurred while processing your voice message. Please try again.");
+    }
+  });
+
+  bot.catch((err) => {
+    console.error("[Telegram] Bot error:", err);
+  });
+
+  async function startWithRetry(delayMs = 5000) {
+    try {
+      await bot.start({
+        onStart: (info) => {
+          console.log(`[Telegram] Bot @${info.username} is running (long polling)`);
+        },
+        drop_pending_updates: true,
+      });
+    } catch (err: any) {
+      if (err?.error_code === 409) {
+        console.warn(`[Telegram] 409 Conflict — another instance is running. Retrying in ${delayMs / 1000}s...`);
+        setTimeout(() => startWithRetry(Math.min(delayMs * 2, 60000)), delayMs);
+      } else {
+        console.error("[Telegram] Bot failed to start:", err);
+      }
+    }
+  }
+
+  startWithRetry();
+
+  return bot;
+}

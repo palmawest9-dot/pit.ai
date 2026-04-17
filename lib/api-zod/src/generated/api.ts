@@ -14,3 +14,140 @@ import * as zod from "zod";
 export const HealthCheckResponse = zod.object({
   status: zod.string(),
 });
+
+/**
+ * @summary Get app settings (system prompt)
+ */
+export const GetAnthropicSettingsResponse = zod.object({
+  systemPrompt: zod.string(),
+  updatedAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Update app settings
+ */
+export const updateAnthropicSettingsBodySystemPromptMax = 2000;
+
+export const UpdateAnthropicSettingsBody = zod.object({
+  systemPrompt: zod.string().max(updateAnthropicSettingsBodySystemPromptMax),
+});
+
+export const UpdateAnthropicSettingsResponse = zod.object({
+  systemPrompt: zod.string(),
+  updatedAt: zod.coerce.date(),
+});
+
+/**
+ * @summary List all conversations
+ */
+export const ListAnthropicConversationsResponseItem = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  model: zod.string(),
+  createdAt: zod.coerce.date(),
+});
+export const ListAnthropicConversationsResponse = zod.array(
+  ListAnthropicConversationsResponseItem,
+);
+
+/**
+ * @summary Create a new conversation
+ */
+export const CreateAnthropicConversationBody = zod.object({
+  title: zod.string(),
+});
+
+/**
+ * @summary Get conversation with messages
+ */
+export const GetAnthropicConversationParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const GetAnthropicConversationResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  model: zod.string(),
+  createdAt: zod.coerce.date(),
+  messages: zod.array(
+    zod.object({
+      id: zod.number(),
+      conversationId: zod.number(),
+      role: zod.string(),
+      content: zod.string(),
+      stopped: zod
+        .boolean()
+        .describe(
+          "True if the assistant reply was cut short by the user clicking Stop.",
+        ),
+      createdAt: zod.coerce.date(),
+    }),
+  ),
+});
+
+/**
+ * @summary Update a conversation (e.g. change model)
+ */
+export const UpdateAnthropicConversationParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const UpdateAnthropicConversationBody = zod.object({
+  model: zod.enum([
+    "openai/gpt-4o",
+    "openai/gpt-oss-120b:free",
+    "google/gemini-2.5-flash",
+    "minimax/minimax-m2.5:free",
+    "claude-sonnet-4-6",
+    "claude-haiku-4-5",
+    "claude-opus-4-6",
+  ]),
+});
+
+export const UpdateAnthropicConversationResponse = zod.object({
+  id: zod.number(),
+  title: zod.string(),
+  model: zod.string(),
+  createdAt: zod.coerce.date(),
+});
+
+/**
+ * @summary Delete a conversation
+ */
+export const DeleteAnthropicConversationParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+/**
+ * @summary List messages in a conversation
+ */
+export const ListAnthropicMessagesParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const ListAnthropicMessagesResponseItem = zod.object({
+  id: zod.number(),
+  conversationId: zod.number(),
+  role: zod.string(),
+  content: zod.string(),
+  stopped: zod
+    .boolean()
+    .describe(
+      "True if the assistant reply was cut short by the user clicking Stop.",
+    ),
+  createdAt: zod.coerce.date(),
+});
+export const ListAnthropicMessagesResponse = zod.array(
+  ListAnthropicMessagesResponseItem,
+);
+
+/**
+ * @summary Send a message and receive an AI response (SSE stream)
+ */
+export const SendAnthropicMessageParams = zod.object({
+  id: zod.coerce.number(),
+});
+
+export const SendAnthropicMessageBody = zod.object({
+  content: zod.string(),
+});

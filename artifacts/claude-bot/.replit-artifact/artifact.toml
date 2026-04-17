@@ -1,0 +1,29 @@
+kind = "web"
+previewPath = "/"
+title = "Claude Bot"
+version = "1.0.0"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 18689
+
+[services.development]
+run = "pnpm --filter @workspace/claude-bot run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/claude-bot", "run", "build" ]
+publicDir = "artifacts/claude-bot/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "18689"
+BASE_PATH = "/"

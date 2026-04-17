@@ -1,5 +1,8 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { startTelegramBot } from "./telegram";
+import { initAgentWs } from "./agent-ws";
+import { setBot } from "./lib/telegram-notifier";
 
 const rawPort = process.env["PORT"];
 
@@ -15,7 +18,7 @@ if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
 
-app.listen(port, (err) => {
+const server = app.listen(port, (err?: Error) => {
   if (err) {
     logger.error({ err }, "Error listening on port");
     process.exit(1);
@@ -23,3 +26,43 @@ app.listen(port, (err) => {
 
   logger.info({ port }, "Server listening");
 });
+
+// WebSocket hub for PC Agent — starts independently of Telegram bot
+initAgentWs(server);
+
+// Telegram bot — only runs in production to avoid 409 conflicts with the deployed bot
+const bot = process.env.NODE_ENV === "production" ? startTelegramBot() : null;
+setBot(bot ?? null);
+if (process.env.NODE_ENV !== "production") {
+  logger.info("[Server] Telegram bot disabled in development (use deployed app for Telegram)");
+}
+
+// ── Graceful shutdown ────────────────────────────────────────────────────────
+// Awaits bot.stop() so Telegram clears the long-poll connection before the
+// process exits — prevents 409 Conflict on the next startup.
+const shutdown = async (signal: string) => {
+  logger.info(`[Server] ${signal} received — shutting down gracefully`);
+
+  if (bot) {
+    try {
+      await bot.stop();
+      logger.info("[Server] Telegram bot stopped");
+    } catch (err) {
+      logger.error({ err }, "[Server] Error stopping Telegram bot");
+    }
+  }
+
+  server.close(() => {
+    logger.info("[Server] HTTP server closed");
+    process.exit(0);
+  });
+
+  // Force-exit safety net after 6 s
+  setTimeout(() => {
+    logger.warn("[Server] Forced exit after timeout");
+    process.exit(1);
+  }, 6000).unref();
+};
+
+process.once("SIGINT", () => void shutdown("SIGINT"));
+process.once("SIGTERM", () => void shutdown("SIGTERM"));

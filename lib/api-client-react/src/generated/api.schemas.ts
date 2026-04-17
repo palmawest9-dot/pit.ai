@@ -8,3 +8,67 @@
 export interface HealthStatus {
   status: string;
 }
+
+export interface AnthropicConversation {
+  id: number;
+  title: string;
+  model: string;
+  createdAt: string;
+}
+
+export interface AnthropicMessage {
+  id: number;
+  conversationId: number;
+  role: string;
+  content: string;
+  /** True if the assistant reply was cut short by the user clicking Stop. */
+  stopped: boolean;
+  createdAt: string;
+}
+
+export interface CreateAnthropicConversationBody {
+  title: string;
+}
+
+export interface SendAnthropicMessageBody {
+  content: string;
+}
+
+export type UpdateAnthropicConversationBodyModel =
+  (typeof UpdateAnthropicConversationBodyModel)[keyof typeof UpdateAnthropicConversationBodyModel];
+
+export const UpdateAnthropicConversationBodyModel = {
+  "openai/gpt-4o": "openai/gpt-4o",
+  "openai/gpt-oss-120b:free": "openai/gpt-oss-120b:free",
+  "google/gemini-25-flash": "google/gemini-2.5-flash",
+  "minimax/minimax-m25:free": "minimax/minimax-m2.5:free",
+  "claude-sonnet-4-6": "claude-sonnet-4-6",
+  "claude-haiku-4-5": "claude-haiku-4-5",
+  "claude-opus-4-6": "claude-opus-4-6",
+} as const;
+
+export interface UpdateAnthropicConversationBody {
+  model: UpdateAnthropicConversationBodyModel;
+}
+
+export interface AnthropicConversationWithMessages {
+  id: number;
+  title: string;
+  model: string;
+  createdAt: string;
+  messages: AnthropicMessage[];
+}
+
+export interface AnthropicSettings {
+  systemPrompt: string;
+  updatedAt: string;
+}
+
+export interface UpdateAnthropicSettingsBody {
+  /** @maxLength 2000 */
+  systemPrompt: string;
+}
+
+export interface AnthropicError {
+  error: string;
+}

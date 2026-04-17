@@ -1,8 +1,17 @@
-# Workspace
+# Pit AI — Workspace Overview
 
-## Overview
+## Project
 
-pnpm workspace monorepo using TypeScript. Each package manages its own dependencies.
+Pit AI is a personal AI assistant platform consisting of:
+- **React/Vite web chat UI** (`artifacts/claude-bot`) — conversations with Claude via the API
+- **Express 5 API server** (`artifacts/api-server`) — auth, conversations, Telegram bot, PC agent WebSocket hub
+- **Python Windows PC agent** (`artifacts/pc-agent-py`) — connects to the API server over WebSocket to execute mouse/keyboard/screen tools
+- **VPS deployment scripts** (`vps/`) — setup + start scripts for the production server
+- **Shared libraries** (`lib/`) — DB schema, Zod types, API client hooks, Anthropic integration helpers
+
+Imported from GitHub: `FerDous-Ghost/pit-bot01` (branch: `pitbot`)
+
+---
 
 ## Stack
 
@@ -11,17 +20,80 @@ pnpm workspace monorepo using TypeScript. Each package manages its own dependenc
 - **Package manager**: pnpm
 - **TypeScript version**: 5.9
 - **API framework**: Express 5
-- **Database**: PostgreSQL + Drizzle ORM
+- **Database**: PostgreSQL + Drizzle ORM (env: `NEON_DATABASE_URL`)
 - **Validation**: Zod (`zod/v4`), `drizzle-zod`
-- **API codegen**: Orval (from OpenAPI spec)
-- **Build**: esbuild (CJS bundle)
+- **API codegen**: Orval (from `lib/api-spec/openapi.yaml`)
+- **Build**: esbuild (bundled to `dist/index.mjs`)
+- **Frontend**: React 19 + Vite 7 + TailwindCSS + shadcn/ui
+- **AI**: Anthropic Claude (via AI Integrations proxy) + OpenRouter fallback
+- **Telegram**: grammy bot (disabled in dev, enabled in production)
+- **Voice**: Whisper (HuggingFace) + Google TTS
+
+---
 
 ## Key Commands
 
-- `pnpm run typecheck` — full typecheck across all packages
-- `pnpm run build` — typecheck + build all packages
-- `pnpm --filter @workspace/api-spec run codegen` — regenerate API hooks and Zod schemas from OpenAPI spec
-- `pnpm --filter @workspace/db run push` — push DB schema changes (dev only)
-- `pnpm --filter @workspace/api-server run dev` — run API server locally
+```bash
+pnpm install                                       # install all workspace deps
+pnpm run typecheck                                 # full typecheck across all packages
+pnpm --filter @workspace/api-spec run codegen      # regenerate API hooks and Zod schemas
+pnpm --filter @workspace/db run push               # push DB schema (dev only, uses NEON_DATABASE_URL)
+pnpm --filter @workspace/api-server run dev        # run API server locally (port from PORT env)
+pnpm --filter @workspace/claude-bot run dev        # run React frontend (port 18689)
+```
 
-See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.
+---
+
+## Artifacts & Workflows
+
+| Artifact | Kind | Port | Preview |
+|---|---|---|---|
+| `artifacts/api-server` | api | `$PORT` (8080) | `/api` |
+| `artifacts/claude-bot` | web | 18689 | `/` |
+| `artifacts/mockup-sandbox` | design | 8081 | `/__mockup` |
+
+---
+
+## Required Environment Variables
+
+Set these secrets before using AI or Telegram features:
+
+| Variable | Purpose |
+|---|---|
+| `NEON_DATABASE_URL` | PostgreSQL connection string (dev) |
+| `DATABASE_URL` | PostgreSQL connection string (prod) |
+| `SESSION_SECRET` | Express session secret |
+| `OPENROUTER_API_KEY` | OpenRouter API key (fallback AI models) |
+| `AI_INTEGRATIONS_ANTHROPIC_BASE_URL` | Replit AI proxy base URL |
+| `AI_INTEGRATIONS_ANTHROPIC_API_KEY` | Replit AI proxy API key |
+| `TELEGRAM_BOT_TOKEN` | @PitMate_bot token (prod only) |
+| `HF_API_TOKEN` | HuggingFace token for Whisper voice transcription |
+| `AGENT_TOKEN` | Shared secret for PC agent WebSocket auth |
+| `OWNER_EMAIL` | Email of the owner for admin-gated Telegram commands |
+| `RESEND_API_KEY` | Resend email API key |
+
+The server starts without most of these (logs warnings), except `PORT` and optionally `NEON_DATABASE_URL` for DB-backed routes.
+
+---
+
+## Library Packages
+
+| Package | Path | Purpose |
+|---|---|---|
+| `@workspace/db` | `lib/db` | Drizzle schema + migrations |
+| `@workspace/api-zod` | `lib/api-zod` | Zod validators generated from OpenAPI |
+| `@workspace/api-client-react` | `lib/api-client-react` | React Query hooks generated from OpenAPI |
+| `@workspace/api-spec` | `lib/api-spec` | OpenAPI spec + orval codegen config |
+| `@workspace/integrations-anthropic-ai` | `lib/integrations-anthropic-ai` | Anthropic client helpers + batch processing |
+
+---
+
+## DB Schema
+
+Key tables in `lib/db/src/schema/index.ts`:
+- `users` — user accounts with owner-approval status
+- `conversations` — AI conversation threads per user
+- `messages` — individual messages in conversations
+- `settings` — per-user system prompt / model preferences
+- `telegramLinks` — links Telegram chat IDs to user accounts
+- `reminders` — scheduled reminder tasks (for future Task #4)
