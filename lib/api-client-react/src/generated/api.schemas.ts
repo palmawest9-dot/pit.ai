@@ -23,6 +23,10 @@ export interface AnthropicMessage {
   content: string;
   /** True if the assistant reply was cut short by the user clicking Stop. */
   stopped: boolean;
+  /** Base64-encoded image data or object URL for optimistic preview. */
+  imageData?: string | null;
+  /** MIME type of the attached image (e.g. "image/jpeg"). */
+  imageMimeType?: string | null;
   createdAt: string;
 }
 
@@ -31,7 +35,7 @@ export interface CreateAnthropicConversationBody {
 }
 
 export interface SendAnthropicMessageBody {
-  content: string;
+  content?: string;
 }
 
 export type UpdateAnthropicConversationBodyModel =
