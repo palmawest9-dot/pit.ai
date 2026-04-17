@@ -4,7 +4,8 @@ import { db } from "@workspace/db";
 import { conversations, messages, settings } from "@workspace/db";
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
-import { GoogleGenAI } from "@google/genai";
+import { openai as openaiReplitClientFromPkg } from "@workspace/integrations-openai-ai-server";
+import { ai as geminiClientFromPkg } from "@workspace/integrations-gemini-ai";
 import {
   CreateAnthropicConversationBody,
   GetAnthropicConversationParams,
@@ -24,14 +25,8 @@ if (!process.env.OPENROUTER_API_KEY) {
 if (!process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL || !process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY) {
   console.warn("[anthropic] AI_INTEGRATIONS_ANTHROPIC_* not set — Claude models will be unavailable.");
 }
-if (!process.env.AI_INTEGRATIONS_OPENAI_BASE_URL || !process.env.AI_INTEGRATIONS_OPENAI_API_KEY) {
-  console.warn("[anthropic] AI_INTEGRATIONS_OPENAI_* not set — GPT-4o will be unavailable.");
-}
-if (!process.env.AI_INTEGRATIONS_GEMINI_BASE_URL || !process.env.AI_INTEGRATIONS_GEMINI_API_KEY) {
-  console.warn("[anthropic] AI_INTEGRATIONS_GEMINI_* not set — Gemini models will be unavailable.");
-}
 
-// Free models that stay on OpenRouter (gpt-oss, minimax)
+// Free models that stay on OpenRouter (gpt-oss-120b, minimax)
 const openrouter = new OpenAI({
   apiKey: process.env.OPENROUTER_API_KEY ?? "not-set",
   baseURL: "https://openrouter.ai/api/v1",
@@ -43,17 +38,11 @@ const anthropicClient = new Anthropic({
   baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ?? "https://api.anthropic.com",
 });
 
-// GPT-4o via Replit OpenAI integration
-const openaiReplitClient = new OpenAI({
-  apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY ?? "not-set",
-  baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ?? "https://api.openai.com/v1",
-});
+// GPT-4o via Replit OpenAI integration (provisioned via setupReplitAIIntegrations)
+const openaiReplitClient = openaiReplitClientFromPkg;
 
-// Gemini via Replit Gemini integration
-const geminiClient = new GoogleGenAI({
-  apiKey: process.env.AI_INTEGRATIONS_GEMINI_API_KEY ?? "not-set",
-  httpOptions: { baseUrl: process.env.AI_INTEGRATIONS_GEMINI_BASE_URL },
-});
+// Gemini via Replit Gemini integration (provisioned via setupReplitAIIntegrations)
+const geminiClient = geminiClientFromPkg;
 
 const CLAUDE_MODELS = new Set(["claude-sonnet-4-6", "claude-haiku-4-5", "claude-opus-4-6"]);
 // Models routed to Replit OpenAI integration
