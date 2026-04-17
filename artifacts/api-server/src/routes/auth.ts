@@ -167,6 +167,19 @@ router.post("/auth/signup", async (req, res) => {
 
   const [existing] = await db.select().from(users).where(eq(users.email, normalizedEmail));
   if (existing) {
+    // Special case: owner can re-signup to reset their password and reactivate.
+    if (isOwnerEmail(normalizedEmail)) {
+      const newHash = await hashPassword(password);
+      const [updated] = await db
+        .update(users)
+        .set({ passwordHash: newHash, status: "active", approvedAt: new Date(), rejectedAt: null })
+        .where(eq(users.id, existing.id))
+        .returning();
+      const session = await createSession(updated.id);
+      res.cookie(SESSION_COOKIE, session.token, sessionCookieOptions());
+      res.status(200).json({ id: updated.id, email: updated.email, status: updated.status });
+      return;
+    }
     // Block re-signup of rejected users for 24h.
     if (existing.status === "rejected" && existing.rejectedAt) {
       const blockUntil = existing.rejectedAt.getTime() + 24 * 60 * 60 * 1000;
@@ -180,13 +193,20 @@ router.post("/auth/signup", async (req, res) => {
   }
 
   const passwordHash = await hashPassword(password);
-  const initialStatus = APPROVAL_REQUIRED ? "pending" : "active";
+  // Owner account is always auto-approved — no manual review needed.
+  const ownerSignup = isOwnerEmail(normalizedEmail);
+  const initialStatus = (APPROVAL_REQUIRED && !ownerSignup) ? "pending" : "active";
   const [user] = await db
     .insert(users)
-    .values({ email: normalizedEmail, passwordHash, status: initialStatus })
+    .values({
+      email: normalizedEmail,
+      passwordHash,
+      status: initialStatus,
+      ...(ownerSignup ? { approvedAt: new Date() } : {}),
+    })
     .returning();
 
-  if (APPROVAL_REQUIRED) {
+  if (APPROVAL_REQUIRED && !ownerSignup) {
     // Notify owner via Telegram with inline approve/reject buttons.
     const kb = new InlineKeyboard()
       .text("✅ Approve", `uapprove:${user.id}`)
@@ -230,6 +250,19 @@ router.post("/auth/login", async (req, res) => {
   if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
     await recordLoginFailure(ip, normalizedEmail);
     res.status(401).json({ error: "Invalid email or password" });
+    return;
+  }
+  // Owner account is always allowed in — auto-activate if somehow pending/rejected.
+  if ((user.status === "pending" || user.status === "rejected") && isOwnerEmail(user.email)) {
+    const [activated] = await db
+      .update(users)
+      .set({ status: "active", approvedAt: new Date(), rejectedAt: null })
+      .where(eq(users.id, user.id))
+      .returning();
+    await clearLoginFailures(ip, normalizedEmail);
+    const session = await createSession(activated.id);
+    res.cookie(SESSION_COOKIE, session.token, sessionCookieOptions());
+    res.json({ id: activated.id, email: activated.email, status: activated.status });
     return;
   }
   if (user.status === "pending") {
