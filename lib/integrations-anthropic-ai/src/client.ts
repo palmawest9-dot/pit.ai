@@ -1,17 +1,33 @@
 import Anthropic from "@anthropic-ai/sdk";
 
-if (!process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL) {
+function isValidHttpUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+const rawBaseURL = process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL;
+const rawApiKey = process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY;
+
+export const isAnthropicIntegrationAvailable =
+  isValidHttpUrl(rawBaseURL) && !!rawApiKey;
+
+if (!isValidHttpUrl(rawBaseURL)) {
   console.warn(
-    "[integrations-anthropic] AI_INTEGRATIONS_ANTHROPIC_BASE_URL not set — Claude models will be unavailable. Run setupReplitAIIntegrations to provision.",
+    "[integrations-anthropic] AI_INTEGRATIONS_ANTHROPIC_BASE_URL is missing or invalid — Claude proxy unavailable. Will fall back to OpenRouter.",
   );
 }
-if (!process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY) {
+if (!rawApiKey) {
   console.warn(
-    "[integrations-anthropic] AI_INTEGRATIONS_ANTHROPIC_API_KEY not set — Claude models will be unavailable. Run setupReplitAIIntegrations to provision.",
+    "[integrations-anthropic] AI_INTEGRATIONS_ANTHROPIC_API_KEY not set — Claude proxy unavailable. Will fall back to OpenRouter.",
   );
 }
 
 export const anthropic = new Anthropic({
-  apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ?? "not-provisioned",
-  baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ?? "https://api.anthropic.com",
+  apiKey: rawApiKey ?? "not-provisioned",
+  baseURL: isValidHttpUrl(rawBaseURL) ? rawBaseURL : "https://api.anthropic.com",
 });

@@ -1,7 +1,7 @@
 import { Bot, InputFile, InlineKeyboard } from "grammy";
 import OpenAI from "openai";
 import type Anthropic from "@anthropic-ai/sdk";
-import { anthropic as anthropicIntegration } from "@workspace/integrations-anthropic-ai";
+import { anthropic as anthropicIntegration, isAnthropicIntegrationAvailable } from "@workspace/integrations-anthropic-ai";
 import { openai as openaiReplitClient } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClient } from "@workspace/integrations-gemini-ai";
 import { eq, asc, and, gt } from "drizzle-orm";
@@ -244,6 +244,27 @@ async function simpleChat(
     .from(messages)
     .where(eq(messages.conversationId, convId))
     .orderBy(asc(messages.createdAt));
+
+  // ── Claude via OpenRouter fallback (when Replit Anthropic proxy is unavailable) ──
+  if (CLAUDE_MODELS.has(model)) {
+    const openrouterClaude = new OpenAI({
+      apiKey: process.env.OPENROUTER_API_KEY,
+      baseURL: "https://openrouter.ai/api/v1",
+    });
+    const chatMessages = allMessages.map((m) => ({
+      role: m.role as "user" | "assistant",
+      content: m.content,
+    }));
+    const msgs = systemPrompt
+      ? [{ role: "system" as const, content: systemPrompt }, ...chatMessages]
+      : chatMessages;
+    const response = await openrouterClaude.chat.completions.create({
+      model: `anthropic/${model}`,
+      max_tokens: 2048,
+      messages: msgs,
+    });
+    return response.choices[0]?.message?.content ?? "";
+  }
 
   // ── Gemini via Replit Gemini integration ──
   if (model.startsWith("google/")) {
@@ -561,7 +582,7 @@ export function startTelegramBot() {
 
       let reply: string;
 
-      if (CLAUDE_MODELS.has(conv.model)) {
+      if (CLAUDE_MODELS.has(conv.model) && isAnthropicIntegrationAvailable) {
         reply = await runOpenCodeLoop({
           convId: conv.id,
           model: conv.model,
@@ -663,7 +684,7 @@ export function startTelegramBot() {
       await ctx.replyWithChatAction("typing");
 
       let reply: string;
-      if (CLAUDE_MODELS.has(conv.model)) {
+      if (CLAUDE_MODELS.has(conv.model) && isAnthropicIntegrationAvailable) {
         reply = await runOpenCodeLoop({
           convId: conv.id,
           model: conv.model,
@@ -757,7 +778,7 @@ export function startTelegramBot() {
 
       let reply: string;
 
-      if (CLAUDE_MODELS.has(conv.model)) {
+      if (CLAUDE_MODELS.has(conv.model) && isAnthropicIntegrationAvailable) {
         // Use Anthropic vision API via Replit integration for photo analysis
         const anthropicClient = anthropicIntegration;
 
@@ -800,7 +821,7 @@ export function startTelegramBot() {
           .map((b) => (b as Anthropic.TextBlock).text)
           .join("\n");
       } else {
-        // OpenRouter vision (data URI), with text-only conversation history
+        // OpenRouter vision (data URI) — for non-Claude models, or Claude fallback when proxy unavailable
         const openrouterClient = new OpenAI({
           apiKey: process.env.OPENROUTER_API_KEY,
           baseURL: "https://openrouter.ai/api/v1",
@@ -817,8 +838,10 @@ export function startTelegramBot() {
         ];
         if (caption) imageContent.push({ type: "text", text: caption });
 
+        // If Claude model but integration unavailable, use OpenRouter Claude (anthropic/ prefix)
+        const photoModel = CLAUDE_MODELS.has(conv.model) ? `anthropic/${conv.model}` : conv.model;
         const response = await openrouterClient.chat.completions.create({
-          model: conv.model,
+          model: photoModel,
           max_tokens: 2048,
           messages: [
             ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
