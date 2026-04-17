@@ -1,6 +1,9 @@
 import { Bot, InputFile, InlineKeyboard } from "grammy";
 import OpenAI from "openai";
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import { anthropic as anthropicIntegration } from "@workspace/integrations-anthropic-ai";
+import { openai as openaiReplitClient } from "@workspace/integrations-openai-ai-server";
+import { ai as geminiClient } from "@workspace/integrations-gemini-ai";
 import { eq, asc, and, gt } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { conversations, messages, settings, telegramBindings, linkCodes, users } from "@workspace/db";
@@ -12,6 +15,7 @@ import { downloadTelegramFile, transcribeAudio, synthesizeSpeech } from "./servi
 import { sendEmail, accountApprovedEmail, accountRejectedEmail } from "./lib/email";
 
 const CLAUDE_MODELS = new Set(["claude-sonnet-4-6", "claude-haiku-4-5", "claude-opus-4-6"]);
+const OPENROUTER_FREE_MODELS = new Set(["openai/gpt-oss-120b:free", "minimax/minimax-m2.5:free"]);
 const TG_DEFAULT_MODEL = "claude-sonnet-4-6";
 const MAX_TG_MSG = 4000;
 
@@ -229,38 +233,76 @@ async function consumeLinkCode(code: string): Promise<number | null> {
   return claimed[0]?.userId ?? null;
 }
 
-// ── Simple chat (OpenRouter / non-Claude models) ───────────────────────────
+// ── Simple chat (GPT-4o via Replit OpenAI, Gemini via Replit Gemini, free models via OpenRouter) ──
 async function simpleChat(
   convId: number,
   model: string,
   systemPrompt: string
 ): Promise<string> {
-  const openrouter = new OpenAI({
-    apiKey: process.env.OPENROUTER_API_KEY,
-    baseURL: "https://openrouter.ai/api/v1",
-  });
-
   const allMessages = await db
     .select()
     .from(messages)
     .where(eq(messages.conversationId, convId))
     .orderBy(asc(messages.createdAt));
 
+  // ── Gemini via Replit Gemini integration ──
+  if (model.startsWith("google/")) {
+    const geminiModel = model.replace("google/", "");
+    const geminiHistory = allMessages.slice(0, -1).map((m) => ({
+      role: (m.role === "assistant" ? "model" : "user") as "user" | "model",
+      parts: [{ text: m.content }],
+    }));
+    const lastMsg = allMessages[allMessages.length - 1];
+    const geminiContents = [
+      ...geminiHistory,
+      { role: "user" as const, parts: [{ text: lastMsg?.content ?? "" }] },
+    ];
+    const result = await geminiClient.models.generateContent({
+      model: geminiModel,
+      contents: geminiContents,
+      config: {
+        maxOutputTokens: 2048,
+        ...(systemPrompt ? { systemInstruction: systemPrompt } : {}),
+      },
+    });
+    return result.text ?? "";
+  }
+
+  // ── GPT-4o (and future non-free OpenAI models) via Replit OpenAI integration ──
+  if (model.startsWith("openai/") && !OPENROUTER_FREE_MODELS.has(model)) {
+    const openaiModel = model.replace("openai/", "");
+    const chatMessages = allMessages.map((m) => ({
+      role: m.role as "user" | "assistant",
+      content: m.content,
+    }));
+    const openaiMessages = systemPrompt
+      ? [{ role: "system" as const, content: systemPrompt }, ...chatMessages]
+      : chatMessages;
+    const response = await openaiReplitClient.chat.completions.create({
+      model: openaiModel,
+      max_completion_tokens: 2048,
+      messages: openaiMessages,
+    });
+    return response.choices[0]?.message?.content ?? "";
+  }
+
+  // ── Free models via OpenRouter (gpt-oss-120b:free, minimax:free) ──
+  const openrouter = new OpenAI({
+    apiKey: process.env.OPENROUTER_API_KEY,
+    baseURL: "https://openrouter.ai/api/v1",
+  });
   const chatMessages = allMessages.map((m) => ({
     role: m.role as "user" | "assistant",
     content: m.content,
   }));
-
   const openRouterMessages = systemPrompt
     ? [{ role: "system" as const, content: systemPrompt }, ...chatMessages]
     : chatMessages;
-
   const response = await openrouter.chat.completions.create({
     model,
     max_tokens: 2048,
     messages: openRouterMessages,
   });
-
   return response.choices[0]?.message?.content ?? "";
 }
 
@@ -716,11 +758,8 @@ export function startTelegramBot() {
       let reply: string;
 
       if (CLAUDE_MODELS.has(conv.model)) {
-        // Use Anthropic vision API directly for photo analysis, with conversation history
-        const anthropicClient = new Anthropic({
-          apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ?? "not-set",
-          baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ?? "https://api.anthropic.com",
-        });
+        // Use Anthropic vision API via Replit integration for photo analysis
+        const anthropicClient = anthropicIntegration;
 
         // Build history including past images as vision blocks
         const history: Anthropic.MessageParam[] = priorMessages.map((m) => {
