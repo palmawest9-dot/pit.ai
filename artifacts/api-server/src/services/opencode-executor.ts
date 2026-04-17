@@ -370,7 +370,7 @@ function gcToolResults(msgs: Anthropic.MessageParam[]): void {
     if (msg.role === "user") {
       msgs[i] = {
         ...msg,
-        content: (msg.content as Array<Record<string, unknown>>).map((block) => {
+        content: (msg.content as unknown as Array<Record<string, unknown>>).map((block) => {
           if (block["type"] === "tool_result") {
             return {
               type: "tool_result",
@@ -379,17 +379,17 @@ function gcToolResults(msgs: Anthropic.MessageParam[]): void {
             };
           }
           return block;
-        }) as Anthropic.MessageParam["content"],
+        }) as unknown as Anthropic.MessageParam["content"],
       };
     } else if (msg.role === "assistant") {
       msgs[i] = {
         ...msg,
-        content: (msg.content as Array<Record<string, unknown>>).filter((block) => {
+        content: (msg.content as unknown as Array<Record<string, unknown>>).filter((block) => {
           // Drop thinking blocks from past turns. They aren't required for
           // historical assistant turns once the turn has fully completed —
           // keeping them only burns tokens.
           return block["type"] !== "thinking" && block["type"] !== "redacted_thinking";
-        }) as Anthropic.MessageParam["content"],
+        }) as unknown as Anthropic.MessageParam["content"],
       };
     }
   }
