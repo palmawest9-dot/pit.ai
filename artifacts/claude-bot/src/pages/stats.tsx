@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { ArrowLeft, Loader2, BarChart3, RefreshCw, Calendar } from "lucide-react";
+import { ArrowLeft, Loader2, BarChart3, RefreshCw, Calendar, Download } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { format, parseISO, subDays } from "date-fns";
 import {
@@ -77,6 +77,29 @@ const PRESETS: { label: string; value: Preset }[] = [
   { label: "90 days", value: "90" },
   { label: "Custom", value: "custom" },
 ];
+
+function downloadCSV(stats: UserStats) {
+  const rows: string[] = [];
+
+  rows.push("Section,Date,Messages,Model,Model Messages");
+
+  stats.dailyMessages.forEach((d) => {
+    rows.push(`Daily,${d.date},${d.count},,`);
+  });
+
+  stats.messagesByModel.forEach((m) => {
+    rows.push(`Model,,,${m.model},${m.count}`);
+  });
+
+  const csv = rows.join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `pit-ai-stats-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 export default function StatsPage() {
   const { status } = useAuth();
@@ -211,20 +234,37 @@ export default function StatsPage() {
               </p>
             </div>
           </div>
-          <button
-            onClick={() => void load()}
-            disabled={loading}
-            className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-white/70 hover:text-white transition-all hover:brightness-110 disabled:opacity-40"
-            style={{
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.09)",
-              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
-            }}
-            data-testid="button-refresh"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-            Refresh
-          </button>
+          <div className="flex items-center gap-2">
+            {stats && (
+              <button
+                onClick={() => downloadCSV(stats)}
+                className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-white/70 hover:text-white transition-all hover:brightness-110"
+                style={{
+                  background: "rgba(168,85,247,0.10)",
+                  border: "1px solid rgba(168,85,247,0.25)",
+                  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
+                }}
+                data-testid="button-download-csv"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download CSV
+              </button>
+            )}
+            <button
+              onClick={() => void load()}
+              disabled={loading}
+              className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-white/70 hover:text-white transition-all hover:brightness-110 disabled:opacity-40"
+              style={{
+                background: "rgba(255,255,255,0.04)",
+                border: "1px solid rgba(255,255,255,0.09)",
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
+              }}
+              data-testid="button-refresh"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+          </div>
         </div>
 
         {/* Date range controls */}
