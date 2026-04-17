@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.78.0",
+    "@google/genai": "^1.50.1",
     "@huggingface/inference": "^4.13.15",
     "@types/pdf-parse": "^1.1.5",
     "@workspace/api-zod": "workspace:*",

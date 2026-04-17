@@ -548,8 +548,8 @@ export async function runOpenCodeLoop({
   try {
   const userWantsScreenshot = userAskedForScreenshot(userText);
   const anthropic = new Anthropic({
-    apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
-    baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL,
+    apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ?? "not-set",
+    baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ?? "https://api.anthropic.com",
   });
 
   // Load sliding window: fetch the most recent SLIDING_WINDOW_TURNS * 2
