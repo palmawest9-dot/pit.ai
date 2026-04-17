@@ -16,7 +16,7 @@ import {
   UpdateAnthropicConversationParams,
   UpdateAnthropicSettingsBody,
 } from "@workspace/api-zod";
-import { eq, asc, and, count, desc, gte, sql } from "drizzle-orm";
+import { eq, asc, and, count, desc, gte, lte, sql } from "drizzle-orm";
 
 if (!process.env.OPENROUTER_API_KEY) {
   console.warn("[anthropic] OPENROUTER_API_KEY not set — OpenRouter models will be unavailable.");
@@ -444,29 +444,64 @@ router.post(
 router.get("/anthropic/stats", async (req, res) => {
   const userId = req.userId!;
 
-  // Total conversations for this user
+  // Parse optional from/to query params (YYYY-MM-DD).  Default: last 30 days.
+  const parseDate = (s: unknown): Date | null => {
+    if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+    const d = new Date(`${s}T00:00:00.000Z`);
+    return isNaN(d.getTime()) ? null : d;
+  };
+
+  const now = new Date();
+  const defaultFrom = new Date(now);
+  defaultFrom.setUTCDate(defaultFrom.getUTCDate() - 29);
+  defaultFrom.setUTCHours(0, 0, 0, 0);
+
+  const defaultTo = new Date(now);
+  defaultTo.setUTCHours(23, 59, 59, 999);
+
+  let fromDate = parseDate(req.query.from) ?? defaultFrom;
+  const toDateRaw = parseDate(req.query.to);
+  let toDate = toDateRaw
+    ? new Date(toDateRaw.getTime() + 86399999) // end of that day
+    : defaultTo;
+
+  // Normalize inverted ranges instead of returning empty data
+  if (fromDate > toDate) {
+    [fromDate, toDate] = [toDate, fromDate];
+  }
+
+  // Total conversations for this user in range
   const [convRow] = await db
     .select({ total: count() })
     .from(conversations)
-    .where(eq(conversations.userId, userId));
+    .where(
+      and(
+        eq(conversations.userId, userId),
+        gte(conversations.createdAt, fromDate),
+        lte(conversations.createdAt, toDate),
+      ),
+    );
 
-  // Messages per model (user messages only)
+  // Messages per model (user messages only) in range
   const modelRows = await db
     .select({ model: conversations.model, total: count() })
     .from(messages)
     .innerJoin(conversations, eq(messages.conversationId, conversations.id))
-    .where(and(eq(conversations.userId, userId), eq(messages.role, "user")))
+    .where(
+      and(
+        eq(conversations.userId, userId),
+        eq(messages.role, "user"),
+        gte(messages.createdAt, fromDate),
+        lte(messages.createdAt, toDate),
+      ),
+    )
     .groupBy(conversations.model)
     .orderBy(desc(count()));
 
   const totalMessages = modelRows.reduce((sum, r) => sum + Number(r.total), 0);
   const favoriteModel = modelRows[0]?.model ?? "none";
 
-  // Daily user-message counts for the last 30 days (inclusive, day-boundary UTC)
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setUTCDate(thirtyDaysAgo.getUTCDate() - 29);
-  thirtyDaysAgo.setUTCHours(0, 0, 0, 0);
-
+  // Daily user-message counts within the date range
   const dailyRows = await db
     .select({
       date: sql<string>`to_char(${messages.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`.as("date"),
@@ -478,7 +513,8 @@ router.get("/anthropic/stats", async (req, res) => {
       and(
         eq(conversations.userId, userId),
         eq(messages.role, "user"),
-        gte(messages.createdAt, thirtyDaysAgo),
+        gte(messages.createdAt, fromDate),
+        lte(messages.createdAt, toDate),
       ),
     )
     .groupBy(sql`to_char(${messages.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`)
@@ -486,12 +522,17 @@ router.get("/anthropic/stats", async (req, res) => {
 
   const dateMap = new Map(dailyRows.map((r) => [r.date, Number(r.total)]));
   const dailyMessages: Array<{ date: string; count: number }> = [];
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date();
-    d.setUTCDate(d.getUTCDate() - i);
-    d.setUTCHours(0, 0, 0, 0);
-    const dateStr = d.toISOString().split("T")[0]; // always UTC date
+
+  // Fill every day from fromDate to toDate
+  const cursor = new Date(fromDate);
+  cursor.setUTCHours(0, 0, 0, 0);
+  const endDay = new Date(toDate);
+  endDay.setUTCHours(0, 0, 0, 0);
+
+  while (cursor <= endDay) {
+    const dateStr = cursor.toISOString().split("T")[0];
     dailyMessages.push({ date: dateStr, count: dateMap.get(dateStr) ?? 0 });
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
 
   res.json({

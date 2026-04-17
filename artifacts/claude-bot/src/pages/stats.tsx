@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
-import { ArrowLeft, Loader2, BarChart3, RefreshCw } from "lucide-react";
+import { ArrowLeft, Loader2, BarChart3, RefreshCw, Calendar } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { format, parseISO } from "date-fns";
+import { format, parseISO, subDays } from "date-fns";
 import {
   BarChart,
   Bar,
@@ -20,6 +20,12 @@ type UserStats = {
   messagesByModel: Array<{ model: string; count: number }>;
   dailyMessages: Array<{ date: string; count: number }>;
 };
+
+type Preset = "7" | "30" | "90" | "custom";
+
+function toDateStr(d: Date): string {
+  return d.toISOString().split("T")[0];
+}
 
 function shortModel(model: string): string {
   if (model === "none") return "None";
@@ -65,6 +71,13 @@ const PURPLE_SHADES = [
   "#4c1d95", "#8b5cf6", "#c084fc",
 ];
 
+const PRESETS: { label: string; value: Preset }[] = [
+  { label: "7 days", value: "7" },
+  { label: "30 days", value: "30" },
+  { label: "90 days", value: "90" },
+  { label: "Custom", value: "custom" },
+];
+
 export default function StatsPage() {
   const { status } = useAuth();
   const [, setLocation] = useLocation();
@@ -72,11 +85,28 @@ export default function StatsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [preset, setPreset] = useState<Preset>("30");
+  const [customFrom, setCustomFrom] = useState<string>(toDateStr(subDays(new Date(), 29)));
+  const [customTo, setCustomTo] = useState<string>(toDateStr(new Date()));
+
+  function getDateRange(): { from: string; to: string } {
+    const today = new Date();
+    if (preset === "custom") {
+      return { from: customFrom, to: customTo };
+    }
+    const days = Number(preset);
+    return {
+      from: toDateStr(subDays(today, days - 1)),
+      to: toDateStr(today),
+    };
+  }
+
   const load = async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/anthropic/stats", {
+      const { from, to } = getDateRange();
+      const res = await fetch(`/api/anthropic/stats?from=${from}&to=${to}`, {
         credentials: "same-origin",
       });
       if (res.status === 401) {
@@ -101,9 +131,9 @@ export default function StatsPage() {
       setLoading(false);
       setError("unauthenticated");
     }
-  }, [status]);
+  }, [status, preset, customFrom, customTo]);
 
-  if (status === "loading" || loading) {
+  if (status === "loading" || (loading && !stats)) {
     return (
       <div
         className="flex h-dvh w-full items-center justify-center"
@@ -135,6 +165,11 @@ export default function StatsPage() {
   }
 
   const maxDaily = Math.max(...(stats?.dailyMessages.map((d) => d.count) ?? [0]), 1);
+  const { from, to } = getDateRange();
+  const rangeLabel =
+    preset === "custom"
+      ? `${format(parseISO(from), "MMM d, yyyy")} – ${format(parseISO(to), "MMM d, yyyy")}`
+      : `Last ${preset} days`;
 
   return (
     <div
@@ -172,7 +207,7 @@ export default function StatsPage() {
                 Your Usage Stats
               </h1>
               <p className="text-xs text-white/45 mt-0.5">
-                Messages and activity over the past 30 days
+                {rangeLabel}
               </p>
             </div>
           </div>
@@ -187,9 +222,78 @@ export default function StatsPage() {
             }}
             data-testid="button-refresh"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             Refresh
           </button>
+        </div>
+
+        {/* Date range controls */}
+        <div
+          className="rounded-2xl px-4 py-3 mb-5 flex flex-wrap items-center gap-3"
+          style={{
+            background: "rgba(20, 20, 30, 0.45)",
+            border: "1px solid rgba(168,85,247,0.14)",
+          }}
+        >
+          <Calendar className="w-3.5 h-3.5 text-white/35 shrink-0" />
+          <div className="flex gap-1.5 flex-wrap">
+            {PRESETS.map((p) => (
+              <button
+                key={p.value}
+                onClick={() => setPreset(p.value)}
+                data-testid={`preset-${p.value}`}
+                className="px-3 py-1 rounded-lg text-xs font-medium transition-all"
+                style={
+                  preset === p.value
+                    ? {
+                        background: "rgba(168,85,247,0.25)",
+                        border: "1px solid rgba(168,85,247,0.55)",
+                        color: "rgba(233,213,255,0.95)",
+                      }
+                    : {
+                        background: "rgba(255,255,255,0.04)",
+                        border: "1px solid rgba(255,255,255,0.08)",
+                        color: "rgba(255,255,255,0.5)",
+                      }
+                }
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+
+          {preset === "custom" && (
+            <div className="flex items-center gap-2 flex-wrap">
+              <input
+                type="date"
+                value={customFrom}
+                max={customTo}
+                onChange={(e) => setCustomFrom(e.target.value)}
+                data-testid="input-from"
+                className="rounded-lg px-2 py-1 text-xs text-white/80 outline-none"
+                style={{
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  colorScheme: "dark",
+                }}
+              />
+              <span className="text-white/30 text-xs">to</span>
+              <input
+                type="date"
+                value={customTo}
+                min={customFrom}
+                max={toDateStr(new Date())}
+                onChange={(e) => setCustomTo(e.target.value)}
+                data-testid="input-to"
+                className="rounded-lg px-2 py-1 text-xs text-white/80 outline-none"
+                style={{
+                  background: "rgba(255,255,255,0.06)",
+                  border: "1px solid rgba(255,255,255,0.12)",
+                  colorScheme: "dark",
+                }}
+              />
+            </div>
+          )}
         </div>
 
         {error && error !== "unauthenticated" && (
@@ -246,11 +350,11 @@ export default function StatsPage() {
               }}
             >
               <p className="text-xs font-semibold text-white/55 mb-4 uppercase tracking-widest">
-                Daily messages — last 30 days
+                Daily messages — {rangeLabel.toLowerCase()}
               </p>
               {stats.totalMessages === 0 ? (
                 <p className="text-sm text-white/30 text-center py-8">
-                  No messages yet. Start a chat to see your activity here.
+                  No messages in this date range. Try a wider period.
                 </p>
               ) : (
                 <ResponsiveContainer width="100%" height={180}>
@@ -271,7 +375,7 @@ export default function StatsPage() {
                           return v;
                         }
                       }}
-                      interval={Math.floor(stats.dailyMessages.length / 6)}
+                      interval={Math.max(0, Math.floor(stats.dailyMessages.length / 6) - 1)}
                     />
                     <YAxis
                       allowDecimals={false}
@@ -300,7 +404,7 @@ export default function StatsPage() {
                       formatter={(v: number) => [v, "Messages"]}
                     />
                     <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={32}>
-                      {stats.dailyMessages.map((entry, i) => (
+                      {stats.dailyMessages.map((entry) => (
                         <Cell
                           key={entry.date}
                           fill={
