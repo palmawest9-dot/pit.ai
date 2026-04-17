@@ -697,6 +697,13 @@ export function startTelegramBot() {
       const appSettings = await getOrCreateSettings();
       const systemPrompt = appSettings.systemPrompt.trim();
 
+      // Load prior conversation history before inserting the new message
+      const priorMessages = await db
+        .select()
+        .from(messages)
+        .where(eq(messages.conversationId, conv.id))
+        .orderBy(asc(messages.createdAt));
+
       // Store user message with image data
       await db.insert(messages).values({
         conversationId: conv.id,
@@ -709,10 +716,29 @@ export function startTelegramBot() {
       let reply: string;
 
       if (CLAUDE_MODELS.has(conv.model)) {
-        // Use Anthropic vision API directly for photo analysis
+        // Use Anthropic vision API directly for photo analysis, with conversation history
         const anthropicClient = new Anthropic({
           apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ?? "not-set",
           baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ?? "https://api.anthropic.com",
+        });
+
+        // Build history including past images as vision blocks
+        const history: Anthropic.MessageParam[] = priorMessages.map((m) => {
+          if (m.role === "user" && m.imageData && m.imageMimeType) {
+            const blocks: Anthropic.MessageParam["content"] = [
+              {
+                type: "image",
+                source: {
+                  type: "base64",
+                  media_type: m.imageMimeType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
+                  data: m.imageData,
+                },
+              },
+            ];
+            if (m.content && m.content !== "[photo]") blocks.push({ type: "text", text: m.content });
+            return { role: "user" as const, content: blocks };
+          }
+          return { role: m.role as "user" | "assistant", content: m.content };
         });
 
         const imageContent: Anthropic.MessageParam["content"] = [
@@ -727,7 +753,7 @@ export function startTelegramBot() {
           model: conv.model,
           max_tokens: 2048,
           ...(systemPrompt ? { system: systemPrompt } : {}),
-          messages: [{ role: "user", content: imageContent }],
+          messages: [...history, { role: "user", content: imageContent }],
         });
 
         reply = response.content
@@ -735,11 +761,15 @@ export function startTelegramBot() {
           .map((b) => (b as Anthropic.TextBlock).text)
           .join("\n");
       } else {
-        // OpenRouter vision (data URI)
+        // OpenRouter vision (data URI), with text-only conversation history
         const openrouterClient = new OpenAI({
           apiKey: process.env.OPENROUTER_API_KEY,
           baseURL: "https://openrouter.ai/api/v1",
         });
+        const historyMessages = priorMessages.map((m) => ({
+          role: m.role as "user" | "assistant",
+          content: m.content,
+        }));
         const imageContent: OpenAI.ChatCompletionContentPart[] = [
           {
             type: "image_url",
@@ -753,6 +783,7 @@ export function startTelegramBot() {
           max_tokens: 2048,
           messages: [
             ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
+            ...historyMessages,
             { role: "user" as const, content: imageContent },
           ],
         });
