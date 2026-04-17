@@ -46,6 +46,7 @@ export default function AdminPage() {
   const { toast } = useToast();
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
+  const [statsError, setStatsError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,6 +73,9 @@ export default function AdminPage() {
       setUsers(data);
       if (statsRes.ok) {
         setAdminStats((await statsRes.json()) as AdminStats);
+        setStatsError(false);
+      } else {
+        setStatsError(true);
       }
     } catch {
       setError("Network error");
@@ -231,6 +235,17 @@ export default function AdminPage() {
         )}
 
         {/* Admin aggregate stats */}
+        {statsError && (
+          <div
+            className="mb-4 text-xs text-yellow-300/80 px-3 py-2 rounded-lg"
+            style={{
+              background: "rgba(234,179,8,0.08)",
+              border: "1px solid rgba(234,179,8,0.22)",
+            }}
+          >
+            Usage stats unavailable — could not load aggregate data.
+          </div>
+        )}
         {adminStats && (
           <div className="mb-6">
             <p className="text-[11px] uppercase tracking-widest font-semibold text-white/30 mb-3 px-1">
