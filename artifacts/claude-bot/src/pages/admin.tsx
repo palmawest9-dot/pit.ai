@@ -270,7 +270,7 @@ export default function AdminPage() {
                 }}
               >
                 <p className="text-[10px] uppercase tracking-widest text-white/30 mb-3">
-                  Top users by messages
+                  Top users by messages (top 10)
                 </p>
                 <div className="space-y-2">
                   {adminStats.topUsers.map((u, i) => {

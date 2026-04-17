@@ -150,8 +150,11 @@ router.post("/admin/users/:id/revoke", async (req, res) => {
 // ── GET /api/admin/stats ─────────────────────────────────────────────────────
 // Aggregate stats across all users: total messages, active users (7d), top users.
 router.get("/admin/stats", async (_req, res) => {
-  // Total messages across all users
-  const [totalMsgRow] = await db.select({ total: count() }).from(messages);
+  // Total user-sent messages across all users
+  const [totalMsgRow] = await db
+    .select({ total: count() })
+    .from(messages)
+    .where(eq(messages.role, "user"));
 
   // Total users
   const [totalUserRow] = await db.select({ total: count() }).from(users);
