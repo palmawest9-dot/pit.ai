@@ -74,6 +74,8 @@ Set these secrets before using AI or Telegram features:
 
 The server starts without most of these (logs warnings), except `PORT` and optionally `NEON_DATABASE_URL` for DB-backed routes.
 
+> **Note for local dev**: When running workflows directly (not via Replit), ensure `PORT` is set for the API server and `BASE_PATH` is set for the claude-bot Vite frontend (defaults to `/` in most setups). Replit workflows inject these automatically via the artifact config.
+
 ---
 
 ## Library Packages
