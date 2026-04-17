@@ -6,8 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./batch": "./src/batch/index.ts",
-    "./image": "./src/image/index.ts",
-    "./audio": "./src/audio/index.ts"
+    "./image": "./src/image/index.ts"
   },
   "dependencies": {
     "openai": "^6.27.0",
