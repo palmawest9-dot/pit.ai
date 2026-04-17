@@ -1,5 +1,6 @@
 import { Bot, InputFile } from "grammy";
-import Anthropic from "@anthropic-ai/sdk";
+import { anthropic as anthropicIntegration } from "@workspace/integrations-anthropic-ai";
+import type Anthropic from "@anthropic-ai/sdk";
 import { eq, asc, desc } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { messages } from "@workspace/db";
@@ -547,10 +548,7 @@ export async function runOpenCodeLoop({
 
   try {
   const userWantsScreenshot = userAskedForScreenshot(userText);
-  const anthropic = new Anthropic({
-    apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ?? "not-set",
-    baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ?? "https://api.anthropic.com",
-  });
+  const anthropic = anthropicIntegration;
 
   // Load sliding window: fetch the most recent SLIDING_WINDOW_TURNS * 2
   // rows (40 messages = 20 full user/assistant turns) in descending order,

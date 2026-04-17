@@ -3,7 +3,8 @@ import multer from "multer";
 import { db } from "@workspace/db";
 import { conversations, messages, settings } from "@workspace/db";
 import OpenAI from "openai";
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import { anthropic as anthropicClientFromPkg } from "@workspace/integrations-anthropic-ai";
 import { openai as openaiReplitClientFromPkg } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClientFromPkg } from "@workspace/integrations-gemini-ai";
 import {
@@ -22,21 +23,14 @@ import { eq, asc, and, count, desc, gte, lte, sql } from "drizzle-orm";
 if (!process.env.OPENROUTER_API_KEY) {
   console.warn("[anthropic] OPENROUTER_API_KEY not set — OpenRouter free models will be unavailable.");
 }
-if (!process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL || !process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY) {
-  console.warn("[anthropic] AI_INTEGRATIONS_ANTHROPIC_* not set — Claude models will be unavailable.");
-}
-
 // Free models that stay on OpenRouter (gpt-oss-120b, minimax)
 const openrouter = new OpenAI({
   apiKey: process.env.OPENROUTER_API_KEY ?? "not-set",
   baseURL: "https://openrouter.ai/api/v1",
 });
 
-// Claude via Replit Anthropic integration
-const anthropicClient = new Anthropic({
-  apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ?? "not-set",
-  baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ?? "https://api.anthropic.com",
-});
+// Claude via Replit Anthropic integration (provisioned via setupReplitAIIntegrations)
+const anthropicClient = anthropicClientFromPkg;
 
 // GPT-4o via Replit OpenAI integration (provisioned via setupReplitAIIntegrations)
 const openaiReplitClient = openaiReplitClientFromPkg;

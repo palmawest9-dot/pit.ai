@@ -1,18 +1,17 @@
 import Anthropic from "@anthropic-ai/sdk";
 
 if (!process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL) {
-  throw new Error(
-    "AI_INTEGRATIONS_ANTHROPIC_BASE_URL must be set. Did you forget to provision the Anthropic AI integration?",
+  console.warn(
+    "[integrations-anthropic] AI_INTEGRATIONS_ANTHROPIC_BASE_URL not set — Claude models will be unavailable. Run setupReplitAIIntegrations to provision.",
   );
 }
-
 if (!process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY) {
-  throw new Error(
-    "AI_INTEGRATIONS_ANTHROPIC_API_KEY must be set. Did you forget to provision the Anthropic AI integration?",
+  console.warn(
+    "[integrations-anthropic] AI_INTEGRATIONS_ANTHROPIC_API_KEY not set — Claude models will be unavailable. Run setupReplitAIIntegrations to provision.",
   );
 }
 
 export const anthropic = new Anthropic({
-  apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY,
-  baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL,
+  apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ?? "not-provisioned",
+  baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ?? "https://api.anthropic.com",
 });
