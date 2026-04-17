@@ -1,6 +1,5 @@
 import { Router, type IRouter } from "express";
 import multer from "multer";
-import pdfParse from "pdf-parse";
 import { db } from "@workspace/db";
 import { conversations, messages, settings } from "@workspace/db";
 import OpenAI from "openai";
@@ -282,6 +281,7 @@ router.post(
       } else if (mime === "application/pdf" || file.originalname.toLowerCase().endsWith(".pdf")) {
         // Extract text from PDF
         try {
+          const { default: pdfParse } = await import("pdf-parse");
           const parsed = await pdfParse(file.buffer);
           const pdfText = parsed.text.trim();
           if (pdfText) {
