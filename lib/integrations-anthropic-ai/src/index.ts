@@ -1,2 +1,2 @@
-export { anthropic, isAnthropicIntegrationAvailable } from "./client";
+export { anthropic } from "./client";
 export { batchProcess, batchProcessWithSSE, isRateLimitError, type BatchOptions } from "./batch";
