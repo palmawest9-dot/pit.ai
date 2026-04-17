@@ -46,3 +46,9 @@ externalPort = 3001
 
 [nix]
 channel = "stable-25_05"
+
+[userenv]
+
+[userenv.shared]
+OWNER_EMAIL = "ferdousrahman329@gmail.com"
+OWNER_TELEGRAM_CHAT_ID = "1366712263"
