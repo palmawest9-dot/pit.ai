@@ -462,9 +462,10 @@ router.get("/anthropic/stats", async (req, res) => {
   const totalMessages = modelRows.reduce((sum, r) => sum + Number(r.total), 0);
   const favoriteModel = modelRows[0]?.model ?? "none";
 
-  // Daily user-message counts for the last 30 days
+  // Daily user-message counts for the last 30 days (inclusive, day-boundary UTC)
   const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 29);
+  thirtyDaysAgo.setUTCDate(thirtyDaysAgo.getUTCDate() - 29);
+  thirtyDaysAgo.setUTCHours(0, 0, 0, 0);
 
   const dailyRows = await db
     .select({

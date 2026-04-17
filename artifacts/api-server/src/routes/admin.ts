@@ -161,7 +161,8 @@ router.get("/admin/stats", async (_req, res) => {
 
   // Active users in last 7 days (sent at least one message)
   const sevenDaysAgo = new Date();
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+  sevenDaysAgo.setUTCDate(sevenDaysAgo.getUTCDate() - 7);
+  sevenDaysAgo.setUTCHours(0, 0, 0, 0);
 
   const activeRows = await db
     .selectDistinct({ userId: conversations.userId })
