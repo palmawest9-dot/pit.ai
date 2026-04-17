@@ -398,22 +398,80 @@ router.post(
             res.write(`data: ${JSON.stringify({ content: event.delta.text })}\n\n`);
           }
         }
-      } else {
-        // ── Free models via OpenRouter ──
-        // Build history as plain text (OpenRouter multimodal support varies)
+      } else if (OPENAI_REPLIT_MODELS.has(conversation.model)) {
+        // ── GPT-4o via Replit OpenAI integration ──
         const historyMessages = allMessages.slice(0, -1).map((m) => ({
           role: m.role as "user" | "assistant",
           content: m.content,
         }));
+        const currentContent = buildOpenRouterContent(userContent, imageBuffer, imageMime);
+        const openaiMessages = [
+          ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
+          ...historyMessages,
+          { role: "user" as const, content: currentContent as OpenAI.ChatCompletionContentPart[] | string },
+        ];
+        // Strip the "openai/" namespace prefix for the actual API call
+        const openaiModel = conversation.model.replace("openai/", "");
+        const stream = await openaiReplitClient.chat.completions.create(
+          {
+            model: openaiModel,
+            max_completion_tokens: 8192,
+            messages: openaiMessages,
+            stream: true,
+          },
+          { signal: clientClosed.signal },
+        );
+        for await (const chunk of stream) {
+          const content = chunk.choices[0]?.delta?.content;
+          if (content) {
+            fullResponse += content;
+            res.write(`data: ${JSON.stringify({ content })}\n\n`);
+          }
+        }
+      } else if (conversation.model.startsWith(GEMINI_PREFIX)) {
+        // ── Gemini via Replit Gemini integration ──
+        // Strip "google/" prefix for the Gemini API
+        const geminiModel = conversation.model.replace(GEMINI_PREFIX, "");
+        // Build history (role: "user" | "model")
+        const geminiHistory = allMessages.slice(0, -1).map((m) => ({
+          role: (m.role === "assistant" ? "model" : "user") as "user" | "model",
+          parts: [{ text: m.content }],
+        }));
+        // Current user message (with optional image)
+        const currentParts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [];
+        if (imageBuffer && imageMime) {
+          currentParts.push({ inlineData: { mimeType: imageMime, data: imageBuffer.toString("base64") } });
+        }
+        if (userContent) currentParts.push({ text: userContent });
+        const geminiContents = [...geminiHistory, { role: "user" as const, parts: currentParts }];
 
-        // Current message with optional image (OpenRouter vision)
+        const geminiStream = await geminiClient.models.generateContentStream({
+          model: geminiModel,
+          contents: geminiContents,
+          config: {
+            maxOutputTokens: 8192,
+            ...(systemPrompt ? { systemInstruction: systemPrompt } : {}),
+          },
+        });
+        for await (const chunk of geminiStream) {
+          const text = chunk.text;
+          if (text) {
+            fullResponse += text;
+            res.write(`data: ${JSON.stringify({ content: text })}\n\n`);
+          }
+        }
+      } else {
+        // ── Free models via OpenRouter (gpt-oss, minimax) ──
+        const historyMessages = allMessages.slice(0, -1).map((m) => ({
+          role: m.role as "user" | "assistant",
+          content: m.content,
+        }));
         const currentContent = buildOpenRouterContent(userContent, imageBuffer, imageMime);
         const openRouterMessages = [
           ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
           ...historyMessages,
           { role: "user" as const, content: currentContent as OpenAI.ChatCompletionContentPart[] | string },
         ];
-
         const stream = await openrouter.chat.completions.create(
           {
             model: conversation.model,
@@ -423,7 +481,6 @@ router.post(
           },
           { signal: clientClosed.signal },
         );
-
         for await (const chunk of stream) {
           const content = chunk.choices[0]?.delta?.content;
           if (content) {
