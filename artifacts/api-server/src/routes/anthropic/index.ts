@@ -4,7 +4,7 @@ import { db } from "@workspace/db";
 import { conversations, messages, settings } from "@workspace/db";
 import OpenAI from "openai";
 import type Anthropic from "@anthropic-ai/sdk";
-import { anthropic as anthropicClientFromPkg, isAnthropicIntegrationAvailable } from "@workspace/integrations-anthropic-ai";
+import { anthropic as anthropicClientFromPkg } from "@workspace/integrations-anthropic-ai";
 import { openai as openaiReplitClientFromPkg } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClientFromPkg } from "@workspace/integrations-gemini-ai";
 import {
@@ -354,52 +354,26 @@ router.post(
 
     try {
       if (CLAUDE_MODELS.has(conversation.model)) {
-        if (isAnthropicIntegrationAvailable) {
-          // ── Claude via Replit Anthropic integration (supports vision) ──
-          const history = buildClaudeHistory(allMessages.slice(0, -1));
-          const currentContent = buildAnthropicContent(userContent, imageBuffer, imageMime);
-          const claudeMessages: Anthropic.MessageParam[] = [
-            ...history,
-            { role: "user", content: currentContent },
-          ];
-          const stream = anthropicClient.messages.stream(
-            {
-              model: conversation.model,
-              max_tokens: 8192,
-              ...(systemPrompt ? { system: systemPrompt } : {}),
-              messages: claudeMessages,
-            },
-            { signal: clientClosed.signal },
-          );
-          for await (const event of stream) {
-            if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-              fullResponse += event.delta.text;
-              res.write(`data: ${JSON.stringify({ content: event.delta.text })}\n\n`);
-            }
-          }
-        } else {
-          // ── Fallback: Claude via OpenRouter (OpenAI-compatible) ──
-          const historyMessages = allMessages.slice(0, -1).map((m) => ({
-            role: m.role as "user" | "assistant",
-            content: m.content,
-          }));
-          const currentContent = buildOpenRouterContent(userContent, imageBuffer, imageMime);
-          const openRouterModel = `anthropic/${conversation.model}`;
-          const claudeFallbackMessages = [
-            ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
-            ...historyMessages,
-            { role: "user" as const, content: currentContent as OpenAI.ChatCompletionContentPart[] | string },
-          ];
-          const stream = await openrouter.chat.completions.create(
-            { model: openRouterModel, max_tokens: 8192, messages: claudeFallbackMessages, stream: true },
-            { signal: clientClosed.signal },
-          );
-          for await (const chunk of stream) {
-            const content = chunk.choices[0]?.delta?.content;
-            if (content) {
-              fullResponse += content;
-              res.write(`data: ${JSON.stringify({ content })}\n\n`);
-            }
+        // ── Claude via Replit Anthropic integration (supports vision) ──
+        const history = buildClaudeHistory(allMessages.slice(0, -1));
+        const currentContent = buildAnthropicContent(userContent, imageBuffer, imageMime);
+        const claudeMessages: Anthropic.MessageParam[] = [
+          ...history,
+          { role: "user", content: currentContent },
+        ];
+        const stream = anthropicClient.messages.stream(
+          {
+            model: conversation.model,
+            max_tokens: 8192,
+            ...(systemPrompt ? { system: systemPrompt } : {}),
+            messages: claudeMessages,
+          },
+          { signal: clientClosed.signal },
+        );
+        for await (const event of stream) {
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+            fullResponse += event.delta.text;
+            res.write(`data: ${JSON.stringify({ content: event.delta.text })}\n\n`);
           }
         }
       } else if (conversation.model.startsWith(OPENAI_PREFIX) && !OPENROUTER_FREE_MODELS.has(conversation.model)) {
