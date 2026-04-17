@@ -903,6 +903,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
   const [pendingModelId, setPendingModelId] = useState<string | null>(null);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1005,6 +1006,37 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     setAttachedFile(null);
     setPreviewUrl(null);
+  };
+
+  const applyDroppedFile = (file: File) => {
+    setAttachedFile(file);
+    if (file.type.startsWith("image/")) {
+      const url = URL.createObjectURL(file);
+      setPreviewUrl(url);
+    } else {
+      setPreviewUrl(null);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingOver(false);
+    const file = e.dataTransfer.files[0];
+    if (file) applyDroppedFile(file);
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    // Only clear if we're leaving the drop zone entirely (not entering a child element)
+    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      setIsDraggingOver(false);
+    }
   };
 
   const handleSend = () => {
@@ -1261,7 +1293,11 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
                 >
                   {msg.imageData && msg.imageMimeType?.startsWith("image/") && (
                     <img
-                      src={`data:${msg.imageMimeType};base64,${msg.imageData}`}
+                      src={
+                        msg.imageData.startsWith("blob:") || msg.imageData.startsWith("data:")
+                          ? msg.imageData
+                          : `data:${msg.imageMimeType};base64,${msg.imageData}`
+                      }
                       alt="Attached image"
                       className="mb-2 max-w-full rounded-xl"
                       style={{ maxHeight: 260, objectFit: "contain" }}
@@ -1325,11 +1361,20 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
       {/* ── Input bar ── */}
       <div
         className="shrink-0 w-full pt-2"
+        onDrop={handleDrop}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
         style={{
-          background: "linear-gradient(to top, rgba(12,12,20,1) 80%, transparent)",
+          background: isDraggingOver
+            ? "linear-gradient(to top, rgba(124,58,237,0.18) 80%, transparent)"
+            : "linear-gradient(to top, rgba(12,12,20,1) 80%, transparent)",
           paddingBottom: "max(0.875rem, env(safe-area-inset-bottom))",
           paddingLeft: "max(0.75rem, env(safe-area-inset-left))",
           paddingRight: "max(0.75rem, env(safe-area-inset-right))",
+          transition: "background 0.15s",
+          outline: isDraggingOver ? "2px dashed rgba(168,85,247,0.6)" : "none",
+          outlineOffset: "-4px",
+          borderRadius: "0 0 12px 12px",
         }}
       >
         <div className="max-w-2xl mx-auto w-full">
@@ -1357,7 +1402,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/gif,image/webp,.txt,.md,.csv,.json,.yaml,.yml,.xml,.ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.cpp,.h,.cs,.php,.rb,.sh,.sql"
+              accept="image/jpeg,image/png,image/gif,image/webp,.pdf,.txt,.md,.csv,.json,.yaml,.yml,.xml,.ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.cpp,.h,.cs,.php,.rb,.sh,.sql"
               className="hidden"
               onChange={handleFileChange}
             />

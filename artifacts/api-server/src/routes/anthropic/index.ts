@@ -1,5 +1,6 @@
 import { Router, type IRouter } from "express";
 import multer from "multer";
+import pdfParse from "pdf-parse";
 import { db } from "@workspace/db";
 import { conversations, messages, settings } from "@workspace/db";
 import OpenAI from "openai";
@@ -278,6 +279,19 @@ router.post(
         imageBuffer = file.buffer;
         imageMime = mime;
         imageBase64 = file.buffer.toString("base64");
+      } else if (mime === "application/pdf" || file.originalname.toLowerCase().endsWith(".pdf")) {
+        // Extract text from PDF
+        try {
+          const parsed = await pdfParse(file.buffer);
+          const pdfText = parsed.text.trim();
+          if (pdfText) {
+            const header = `\n\n---\nFile: ${file.originalname} (PDF)\n---\n`;
+            userContent = userContent + header + pdfText;
+          }
+        } catch (pdfErr) {
+          console.warn("[upload] PDF parse failed:", pdfErr);
+          // Fall through — send without extracted content
+        }
       } else if (isTextFile(file.originalname)) {
         // Append file content to user message text
         const fileText = file.buffer.toString("utf8");
