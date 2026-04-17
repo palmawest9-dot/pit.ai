@@ -10,34 +10,44 @@ export function useChatStream(conversationId: number | null) {
   const [streamedContent, setStreamedContent] = useState("");
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const lastMessageRef = useRef("");
+  const lastMessageRef = useRef<{ content: string; file: File | null }>({ content: "", file: null });
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const stopStreaming = () => {
     abortControllerRef.current?.abort();
   };
 
-  const sendMessage = async (content: string) => {
+  const sendMessage = async (content: string, file: File | null = null) => {
     if (!conversationId) return;
 
-    lastMessageRef.current = content;
+    lastMessageRef.current = { content, file };
     setIsStreaming(true);
     setStreamedContent("");
 
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
 
-    // Optimistically insert the user's message so it shows up instantly,
-    // before the assistant's stream begins. The post-stream invalidation
-    // below will replace it with the canonical server copy.
+    // Optimistically insert the user's message so it shows up instantly
     const messagesKey = getListAnthropicMessagesQueryKey(conversationId);
     await queryClient.cancelQueries({ queryKey: messagesKey });
-    const optimistic: AnthropicMessage = {
+
+    // For image preview: create an object URL for the optimistic message
+    let optimisticImageData: string | null = null;
+    let optimisticImageMime: string | null = null;
+    if (file && file.type.startsWith("image/")) {
+      optimisticImageData = URL.createObjectURL(file);
+      optimisticImageMime = file.type;
+    }
+
+    const optimistic: AnthropicMessage & { _isObjectUrl?: boolean } = {
       id: -Date.now(),
       conversationId,
       role: "user",
       content,
       stopped: false,
+      imageData: optimisticImageData,
+      imageMimeType: optimisticImageMime,
+      _isObjectUrl: !!optimisticImageData,
       createdAt: new Date().toISOString(),
     };
     queryClient.setQueryData<AnthropicMessage[]>(messagesKey, (old) => [
@@ -54,7 +64,7 @@ export function useChatStream(conversationId: number | null) {
           ToastAction,
           {
             altText: "Retry",
-            onClick: () => sendMessage(lastMessageRef.current),
+            onClick: () => sendMessage(lastMessageRef.current.content, lastMessageRef.current.file),
           },
           "Retry"
         ),
@@ -62,10 +72,24 @@ export function useChatStream(conversationId: number | null) {
     };
 
     try {
+      let body: BodyInit;
+      let headers: Record<string, string> = {};
+
+      if (file) {
+        const fd = new FormData();
+        fd.append("content", content);
+        fd.append("file", file);
+        body = fd;
+        // Don't set Content-Type — browser sets it with boundary automatically
+      } else {
+        body = JSON.stringify({ content });
+        headers["Content-Type"] = "application/json";
+      }
+
       const response = await fetch(`/api/anthropic/conversations/${conversationId}/messages`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content }),
+        headers,
+        body,
         signal: abortController.signal,
       });
 
@@ -115,20 +139,20 @@ export function useChatStream(conversationId: number | null) {
       }
     } catch (error) {
       if (abortController.signal.aborted) {
-        // User clicked Stop — reconcile with whatever the server saved
-        // (a partial reply, or nothing if it hadn't persisted yet).
         queryClient.invalidateQueries({ queryKey: messagesKey });
         queryClient.invalidateQueries({
           queryKey: getGetAnthropicConversationQueryKey(conversationId),
         });
       } else {
         console.error(error);
-        // Reconcile the optimistic user message with whatever the server actually
-        // saved — it stays if persisted, drops if the request never landed.
         queryClient.invalidateQueries({ queryKey: messagesKey });
         showErrorToast("Failed to send message. Check your connection and try again.");
       }
     } finally {
+      // Revoke object URL to avoid memory leaks
+      if (optimisticImageData) {
+        URL.revokeObjectURL(optimisticImageData);
+      }
       if (abortControllerRef.current === abortController) {
         abortControllerRef.current = null;
       }

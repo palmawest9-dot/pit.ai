@@ -13,5 +13,9 @@ export interface AnthropicMessage {
   content: string;
   /** True if the assistant reply was cut short by the user clicking Stop. */
   stopped: boolean;
+  /** Base64-encoded image attached to this message (omitted when null). */
+  imageData?: string | null;
+  /** MIME type of the attached image, e.g. image/jpeg. */
+  imageMimeType?: string | null;
   createdAt: Date;
 }

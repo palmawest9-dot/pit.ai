@@ -901,8 +901,11 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
   const [input, setInput] = useState("");
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [pendingModelId, setPendingModelId] = useState<string | null>(null);
+  const [attachedFile, setAttachedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const dropdownPanelRef = useRef<HTMLDivElement>(null);
   const modelButtonRef = useRef<HTMLButtonElement>(null);
   const pendingSentRef = useRef<number | null>(null);
@@ -984,12 +987,35 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
     return () => document.removeEventListener("mousedown", handleOutside);
   }, [modelMenuOpen, isMobile]);
 
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    if (!file) return;
+    setAttachedFile(file);
+    if (file.type.startsWith("image/")) {
+      const url = URL.createObjectURL(file);
+      setPreviewUrl(url);
+    } else {
+      setPreviewUrl(null);
+    }
+    // Reset input so re-selecting same file triggers onChange
+    e.target.value = "";
+  };
+
+  const clearAttachment = () => {
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    setAttachedFile(null);
+    setPreviewUrl(null);
+  };
+
   const handleSend = () => {
-    if (!input.trim() || isStreaming || !conversationId) return;
+    const hasContent = input.trim() || attachedFile;
+    if (!hasContent || isStreaming || !conversationId) return;
     const content = input;
+    const file = attachedFile;
     setInput("");
     if (textareaRef.current) textareaRef.current.style.height = "auto";
-    sendMessage(content);
+    clearAttachment();
+    sendMessage(content, file);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -1233,7 +1259,17 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
                         }
                   }
                 >
-                  <MessageContent content={msg.content} />
+                  {msg.imageData && msg.imageMimeType?.startsWith("image/") && (
+                    <img
+                      src={`data:${msg.imageMimeType};base64,${msg.imageData}`}
+                      alt="Attached image"
+                      className="mb-2 max-w-full rounded-xl"
+                      style={{ maxHeight: 260, objectFit: "contain" }}
+                    />
+                  )}
+                  {(msg.content && msg.content !== "[photo]") && (
+                    <MessageContent content={msg.content} />
+                  )}
                   {msg.role === "assistant" && msg.stopped && (
                     <div
                       className="mt-2 inline-flex items-center gap-1.5 text-[11px] italic text-white/40"
@@ -1318,12 +1354,40 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
                 "inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 30px rgba(0,0,0,0.4)";
             }}
           >
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/gif,image/webp,.txt,.md,.csv,.json,.yaml,.yml,.xml,.ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.cpp,.h,.cs,.php,.rb,.sh,.sql"
+              className="hidden"
+              onChange={handleFileChange}
+            />
             <button
               type="button"
+              onClick={() => fileInputRef.current?.click()}
+              title="Attach image or file"
               className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center text-white/30 hover:text-white/60 transition-colors"
             >
               <Paperclip className="w-4 h-4" />
             </button>
+
+            {attachedFile && (
+              <div className="shrink-0 flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white/10 border border-white/10 max-w-[140px]">
+                {previewUrl ? (
+                  <img src={previewUrl} alt="" className="w-7 h-7 rounded object-cover shrink-0" />
+                ) : (
+                  <Paperclip className="w-3.5 h-3.5 text-white/50 shrink-0" />
+                )}
+                <span className="text-[11px] text-white/60 truncate">{attachedFile.name}</span>
+                <button
+                  type="button"
+                  onClick={clearAttachment}
+                  className="ml-auto shrink-0 text-white/30 hover:text-white/70 transition-colors"
+                  aria-label="Remove attachment"
+                >
+                  ×
+                </button>
+              </div>
+            )}
 
             <textarea
               ref={textareaRef}
@@ -1360,11 +1424,11 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
             ) : (
               <button
                 onClick={handleSend}
-                disabled={!input.trim()}
+                disabled={!input.trim() && !attachedFile}
                 data-testid="button-send"
                 className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 disabled:opacity-30 disabled:cursor-not-allowed"
                 style={{
-                  background: input.trim()
+                  background: (input.trim() || attachedFile)
                     ? "linear-gradient(135deg, #7c3aed, #a855f7)"
                     : "rgba(255,255,255,0.07)",
                 }}

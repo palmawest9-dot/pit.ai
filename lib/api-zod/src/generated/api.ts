@@ -135,6 +135,8 @@ export const ListAnthropicMessagesResponseItem = zod.object({
     .describe(
       "True if the assistant reply was cut short by the user clicking Stop.",
     ),
+  imageData: zod.string().nullable().optional(),
+  imageMimeType: zod.string().nullable().optional(),
   createdAt: zod.coerce.date(),
 });
 export const ListAnthropicMessagesResponse = zod.array(

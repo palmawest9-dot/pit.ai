@@ -12,6 +12,8 @@ export const messages = pgTable("messages", {
   role: text("role").notNull(),
   content: text("content").notNull(),
   stopped: boolean("stopped").default(false).notNull(),
+  imageData: text("image_data"),
+  imageMimeType: text("image_mime_type"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

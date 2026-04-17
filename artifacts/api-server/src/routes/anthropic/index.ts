@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import multer from "multer";
 import { db } from "@workspace/db";
 import { conversations, messages, settings } from "@workspace/db";
 import OpenAI from "openai";
@@ -34,6 +35,17 @@ const anthropicClient = new Anthropic({
 });
 
 const CLAUDE_MODELS = new Set(["claude-sonnet-4-6", "claude-haiku-4-5", "claude-opus-4-6"]);
+const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+const TEXT_EXTENSIONS = new Set([
+  ".txt", ".md", ".csv", ".json", ".yaml", ".yml", ".xml",
+  ".ts", ".tsx", ".js", ".jsx", ".py", ".rs", ".go", ".java",
+  ".c", ".cpp", ".h", ".cs", ".php", ".rb", ".sh", ".sql",
+]);
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB max
+});
 
 const router: IRouter = Router();
 
@@ -165,130 +177,252 @@ router.get("/anthropic/conversations/:id/messages", async (req, res) => {
   res.json(msgs);
 });
 
-router.post("/anthropic/conversations/:id/messages", async (req, res) => {
-  const userId = req.userId!;
-  const { id } = SendAnthropicMessageParams.parse({ id: Number(req.params.id) });
-  const body = SendAnthropicMessageBody.parse(req.body);
+// ── Helpers for file attachments ─────────────────────────────────────────────
 
-  const [conversation] = await db
-    .select()
-    .from(conversations)
-    .where(and(eq(conversations.id, id), eq(conversations.userId, userId)));
-  if (!conversation) {
-    res.status(404).json({ error: "Conversation not found" });
-    return;
-  }
+function isImageMime(mime: string): boolean {
+  return IMAGE_MIME_TYPES.has(mime.split(";")[0].trim().toLowerCase());
+}
 
-  await db.insert(messages).values({
-    conversationId: id,
-    role: "user",
-    content: body.content,
+function isTextFile(filename: string): boolean {
+  const ext = filename.slice(filename.lastIndexOf(".")).toLowerCase();
+  return TEXT_EXTENSIONS.has(ext);
+}
+
+/**
+ * Build Anthropic content blocks for a user message that may include an image.
+ * Returns a simple string when there's no image (for non-Claude model paths).
+ */
+function buildAnthropicContent(
+  text: string,
+  imageBuffer: Buffer | null,
+  imageMime: string | null,
+): Anthropic.MessageParam["content"] {
+  if (!imageBuffer || !imageMime) return text;
+  const blocks: Anthropic.MessageParam["content"] = [
+    {
+      type: "image",
+      source: {
+        type: "base64",
+        media_type: imageMime as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
+        data: imageBuffer.toString("base64"),
+      },
+    },
+  ];
+  if (text) blocks.push({ type: "text", text });
+  return blocks;
+}
+
+/**
+ * Build OpenAI-format content blocks for vision models via OpenRouter.
+ */
+function buildOpenRouterContent(
+  text: string,
+  imageBuffer: Buffer | null,
+  imageMime: string | null,
+): OpenAI.ChatCompletionContentPart[] | string {
+  if (!imageBuffer || !imageMime) return text;
+  const parts: OpenAI.ChatCompletionContentPart[] = [
+    {
+      type: "image_url",
+      image_url: { url: `data:${imageMime};base64,${imageBuffer.toString("base64")}` },
+    },
+  ];
+  if (text) parts.push({ type: "text", text });
+  return parts;
+}
+
+/**
+ * Build historical chat messages for Claude, including past image attachments
+ * as vision content blocks so Claude has full context.
+ */
+function buildClaudeHistory(allMessages: { role: string; content: string; imageData: string | null; imageMimeType: string | null }[]): Anthropic.MessageParam[] {
+  return allMessages.map((m) => {
+    if (m.role === "user" && m.imageData && m.imageMimeType && IMAGE_MIME_TYPES.has(m.imageMimeType)) {
+      const blocks: Anthropic.MessageParam["content"] = [
+        {
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: m.imageMimeType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
+            data: m.imageData,
+          },
+        },
+      ];
+      if (m.content) blocks.push({ type: "text", text: m.content });
+      return { role: "user" as const, content: blocks };
+    }
+    return { role: m.role as "user" | "assistant", content: m.content };
   });
+}
 
-  const allMessages = await db
-    .select()
-    .from(messages)
-    .where(eq(messages.conversationId, id))
-    .orderBy(asc(messages.createdAt));
+router.post(
+  "/anthropic/conversations/:id/messages",
+  upload.single("file"),
+  async (req, res) => {
+    const userId = req.userId!;
+    const { id } = SendAnthropicMessageParams.parse({ id: Number(req.params.id) });
 
-  const chatMessages = allMessages.map((m) => ({
-    role: m.role as "user" | "assistant",
-    content: m.content,
-  }));
+    // Support both JSON body and multipart form-data
+    const rawContent = (req.body?.content as string | undefined) ?? "";
+    const file = req.file;
 
-  // Load system prompt (empty string = no system prompt)
-  const appSettings = await getOrCreateUserSettings(userId);
-  const systemPrompt = appSettings.systemPrompt.trim();
+    // Parse attached file
+    let imageBuffer: Buffer | null = null;
+    let imageMime: string | null = null;
+    let imageBase64: string | null = null;
+    let userContent = rawContent.trim();
 
-  res.setHeader("Content-Type", "text/event-stream");
-  res.setHeader("Cache-Control", "no-cache");
-  res.setHeader("Connection", "keep-alive");
-
-  let fullResponse = "";
-
-  // Abort the upstream model request when the client disconnects (e.g. user
-  // clicks Stop, which closes the fetch). We use this same signal to decide
-  // whether to flag the saved partial reply as "stopped by user".
-  const clientClosed = new AbortController();
-  const onClientClose = () => clientClosed.abort();
-  req.on("close", onClientClose);
-
-  try {
-    if (CLAUDE_MODELS.has(conversation.model)) {
-      // ── Claude via Replit Anthropic integration ──
-      const stream = anthropicClient.messages.stream(
-        {
-          model: conversation.model,
-          max_tokens: 8192,
-          ...(systemPrompt ? { system: systemPrompt } : {}),
-          messages: chatMessages,
-        },
-        { signal: clientClosed.signal },
-      );
-
-      for await (const event of stream) {
-        if (
-          event.type === "content_block_delta" &&
-          event.delta.type === "text_delta"
-        ) {
-          fullResponse += event.delta.text;
-          res.write(`data: ${JSON.stringify({ content: event.delta.text })}\n\n`);
-        }
-      }
-    } else {
-      // ── Free models via OpenRouter ──
-      const openRouterMessages = systemPrompt
-        ? [{ role: "system" as const, content: systemPrompt }, ...chatMessages]
-        : chatMessages;
-      const stream = await openrouter.chat.completions.create(
-        {
-          model: conversation.model,
-          max_tokens: 8192,
-          messages: openRouterMessages,
-          stream: true,
-        },
-        { signal: clientClosed.signal },
-      );
-
-      for await (const chunk of stream) {
-        const content = chunk.choices[0]?.delta?.content;
-        if (content) {
-          fullResponse += content;
-          res.write(`data: ${JSON.stringify({ content })}\n\n`);
-        }
+    if (file) {
+      const mime = file.mimetype || "application/octet-stream";
+      if (isImageMime(mime)) {
+        imageBuffer = file.buffer;
+        imageMime = mime;
+        imageBase64 = file.buffer.toString("base64");
+      } else if (isTextFile(file.originalname)) {
+        // Append file content to user message text
+        const fileText = file.buffer.toString("utf8");
+        const header = `\n\n---\nFile: ${file.originalname}\n---\n`;
+        userContent = userContent + header + fileText;
       }
     }
 
-    if (fullResponse) {
-      await db.insert(messages).values({
-        conversationId: id,
-        role: "assistant",
-        content: fullResponse,
-      });
+    if (!userContent && !imageBuffer) {
+      res.status(400).json({ error: "Message content or file attachment is required." });
+      return;
     }
 
-    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-  } catch (err) {
-    if (clientClosed.signal.aborted) {
-      // User clicked Stop mid-stream — persist whatever we managed to
-      // generate, flagged so the UI can render a "Stopped" indicator.
+    const [conversation] = await db
+      .select()
+      .from(conversations)
+      .where(and(eq(conversations.id, id), eq(conversations.userId, userId)));
+    if (!conversation) {
+      res.status(404).json({ error: "Conversation not found" });
+      return;
+    }
+
+    // Persist user message (store image data if present)
+    await db.insert(messages).values({
+      conversationId: id,
+      role: "user",
+      content: userContent,
+      imageData: imageBase64,
+      imageMimeType: imageMime,
+    });
+
+    const allMessages = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.conversationId, id))
+      .orderBy(asc(messages.createdAt));
+
+    // Load system prompt (empty string = no system prompt)
+    const appSettings = await getOrCreateUserSettings(userId);
+    const systemPrompt = appSettings.systemPrompt.trim();
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+
+    let fullResponse = "";
+    const clientClosed = new AbortController();
+    const onClientClose = () => clientClosed.abort();
+    req.on("close", onClientClose);
+
+    try {
+      if (CLAUDE_MODELS.has(conversation.model)) {
+        // ── Claude via Replit Anthropic integration (supports vision) ──
+        // Build full history including past images
+        const history = buildClaudeHistory(allMessages.slice(0, -1));
+        // Current message with image
+        const currentContent = buildAnthropicContent(userContent, imageBuffer, imageMime);
+        const claudeMessages: Anthropic.MessageParam[] = [
+          ...history,
+          { role: "user", content: currentContent },
+        ];
+
+        const stream = anthropicClient.messages.stream(
+          {
+            model: conversation.model,
+            max_tokens: 8192,
+            ...(systemPrompt ? { system: systemPrompt } : {}),
+            messages: claudeMessages,
+          },
+          { signal: clientClosed.signal },
+        );
+
+        for await (const event of stream) {
+          if (
+            event.type === "content_block_delta" &&
+            event.delta.type === "text_delta"
+          ) {
+            fullResponse += event.delta.text;
+            res.write(`data: ${JSON.stringify({ content: event.delta.text })}\n\n`);
+          }
+        }
+      } else {
+        // ── Free models via OpenRouter ──
+        // Build history as plain text (OpenRouter multimodal support varies)
+        const historyMessages = allMessages.slice(0, -1).map((m) => ({
+          role: m.role as "user" | "assistant",
+          content: m.content,
+        }));
+
+        // Current message with optional image (OpenRouter vision)
+        const currentContent = buildOpenRouterContent(userContent, imageBuffer, imageMime);
+        const openRouterMessages = [
+          ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
+          ...historyMessages,
+          { role: "user" as const, content: currentContent as OpenAI.ChatCompletionContentPart[] | string },
+        ];
+
+        const stream = await openrouter.chat.completions.create(
+          {
+            model: conversation.model,
+            max_tokens: 8192,
+            messages: openRouterMessages,
+            stream: true,
+          },
+          { signal: clientClosed.signal },
+        );
+
+        for await (const chunk of stream) {
+          const content = chunk.choices[0]?.delta?.content;
+          if (content) {
+            fullResponse += content;
+            res.write(`data: ${JSON.stringify({ content })}\n\n`);
+          }
+        }
+      }
+
       if (fullResponse) {
         await db.insert(messages).values({
           conversationId: id,
           role: "assistant",
           content: fullResponse,
-          stopped: true,
         });
       }
-    } else {
-      const errorMessage =
-        err instanceof Error ? err.message : "An error occurred while generating a response.";
-      res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
+
+      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+    } catch (err) {
+      if (clientClosed.signal.aborted) {
+        if (fullResponse) {
+          await db.insert(messages).values({
+            conversationId: id,
+            role: "assistant",
+            content: fullResponse,
+            stopped: true,
+          });
+        }
+      } else {
+        const errorMessage =
+          err instanceof Error ? err.message : "An error occurred while generating a response.";
+        res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
+      }
+    } finally {
+      req.off("close", onClientClose);
+      if (!res.writableEnded) res.end();
     }
-  } finally {
-    req.off("close", onClientClose);
-    if (!res.writableEnded) res.end();
-  }
-});
+  },
+);
 
 export default router;

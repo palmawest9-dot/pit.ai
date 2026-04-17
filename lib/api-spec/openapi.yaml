@@ -239,6 +239,14 @@ components:
         stopped:
           type: boolean
           description: True if the assistant reply was cut short by the user clicking Stop.
+        imageData:
+          type: string
+          nullable: true
+          description: Base64-encoded image attached to this message (omitted when null).
+        imageMimeType:
+          type: string
+          nullable: true
+          description: MIME type of the attached image, e.g. image/jpeg.
         createdAt:
           type: string
           format: date-time

@@ -1,5 +1,6 @@
 import { Bot, InputFile, InlineKeyboard } from "grammy";
 import OpenAI from "openai";
+import Anthropic from "@anthropic-ai/sdk";
 import { eq, asc, and, gt } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { conversations, messages, settings, telegramBindings, linkCodes, users } from "@workspace/db";
@@ -662,6 +663,119 @@ export function startTelegramBot() {
     } catch (err) {
       console.error("[Telegram] Error handling voice message:", err);
       await ctx.reply("An error occurred while processing your voice message. Please try again.");
+    }
+  });
+
+  // ── Photo messages (vision) ─────────────────────────────────────────────
+  bot.on("message:photo", async (ctx) => {
+    const chatId = String(ctx.chat.id);
+
+    const boundUserId = await getBoundUserId(chatId);
+    if (!boundUserId) {
+      await ctx.reply(UNLINKED_HINT_EN, { parse_mode: "HTML" });
+      return;
+    }
+
+    try {
+      await ctx.replyWithChatAction("typing");
+    } catch (_) {}
+
+    try {
+      // Pick the highest-resolution photo variant
+      const photos = ctx.message.photo;
+      const photo = photos[photos.length - 1];
+      const caption = ctx.message.caption?.trim() ?? "";
+
+      const fileInfo = await bot.api.getFile(photo.file_id);
+      const fileUrl = `https://api.telegram.org/file/bot${token}/${fileInfo.file_path}`;
+
+      const photoBuffer = await downloadTelegramFile(fileUrl);
+      const photoBase64 = photoBuffer.toString("base64");
+      const imageMime = "image/jpeg"; // Telegram always sends JPEG
+
+      const conv = await getOrCreateConversation(chatId);
+      const appSettings = await getOrCreateSettings();
+      const systemPrompt = appSettings.systemPrompt.trim();
+
+      // Store user message with image data
+      await db.insert(messages).values({
+        conversationId: conv.id,
+        role: "user",
+        content: caption || "[photo]",
+        imageData: photoBase64,
+        imageMimeType: imageMime,
+      });
+
+      let reply: string;
+
+      if (CLAUDE_MODELS.has(conv.model)) {
+        // Use Anthropic vision API directly for photo analysis
+        const anthropicClient = new Anthropic({
+          apiKey: process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ?? "not-set",
+          baseURL: process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ?? "https://api.anthropic.com",
+        });
+
+        const imageContent: Anthropic.MessageParam["content"] = [
+          {
+            type: "image",
+            source: { type: "base64", media_type: "image/jpeg", data: photoBase64 },
+          },
+        ];
+        if (caption) imageContent.push({ type: "text", text: caption });
+
+        const response = await anthropicClient.messages.create({
+          model: conv.model,
+          max_tokens: 2048,
+          ...(systemPrompt ? { system: systemPrompt } : {}),
+          messages: [{ role: "user", content: imageContent }],
+        });
+
+        reply = response.content
+          .filter((b) => b.type === "text")
+          .map((b) => (b as Anthropic.TextBlock).text)
+          .join("\n");
+      } else {
+        // OpenRouter vision (data URI)
+        const openrouterClient = new OpenAI({
+          apiKey: process.env.OPENROUTER_API_KEY,
+          baseURL: "https://openrouter.ai/api/v1",
+        });
+        const imageContent: OpenAI.ChatCompletionContentPart[] = [
+          {
+            type: "image_url",
+            image_url: { url: `data:image/jpeg;base64,${photoBase64}` },
+          },
+        ];
+        if (caption) imageContent.push({ type: "text", text: caption });
+
+        const response = await openrouterClient.chat.completions.create({
+          model: conv.model,
+          max_tokens: 2048,
+          messages: [
+            ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
+            { role: "user" as const, content: imageContent },
+          ],
+        });
+        reply = response.choices[0]?.message?.content ?? "";
+      }
+
+      if (!reply) {
+        await ctx.reply("Sorry, I couldn't analyze the photo. Please try again.");
+        return;
+      }
+
+      await db.insert(messages).values({
+        conversationId: conv.id,
+        role: "assistant",
+        content: reply,
+      });
+
+      for (const chunk of splitMessage(reply)) {
+        await ctx.reply(chunk);
+      }
+    } catch (err) {
+      console.error("[Telegram] Error handling photo:", err);
+      await ctx.reply("An error occurred while analyzing the photo. Please try again.");
     }
   });
 
