@@ -189,11 +189,22 @@ paths:
           schema:
             type: integer
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
               $ref: "#/components/schemas/SendAnthropicMessageBody"
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                content:
+                  type: string
+                  description: Message text (optional when file is present)
+                file:
+                  type: string
+                  format: binary
+                  description: Optional image (JPEG/PNG/GIF/WebP) or text/PDF file
       responses:
         "200":
           description: SSE stream of assistant response chunks
@@ -269,8 +280,7 @@ components:
       properties:
         content:
           type: string
-      required:
-        - content
+          description: Message text (optional when a file is attached)
     UpdateAnthropicConversationBody:
       type: object
       properties:

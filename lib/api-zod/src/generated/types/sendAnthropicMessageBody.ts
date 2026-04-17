@@ -7,5 +7,5 @@
  */
 
 export interface SendAnthropicMessageBody {
-  content: string;
+  content?: string;
 }

@@ -151,5 +151,5 @@ export const SendAnthropicMessageParams = zod.object({
 });
 
 export const SendAnthropicMessageBody = zod.object({
-  content: zod.string(),
+  content: zod.string().optional(),
 });
