@@ -45,9 +45,11 @@ const openaiReplitClient = openaiReplitClientFromPkg;
 const geminiClient = geminiClientFromPkg;
 
 const CLAUDE_MODELS = new Set(["claude-sonnet-4-6", "claude-haiku-4-5", "claude-opus-4-6"]);
-// Models routed to Replit OpenAI integration
-const OPENAI_REPLIT_MODELS = new Set(["openai/gpt-4o"]);
-// Models routed to Replit Gemini integration (prefix "google/")
+// Free models that stay on OpenRouter (must NOT go to Replit OpenAI)
+const OPENROUTER_FREE_MODELS = new Set(["openai/gpt-oss-120b:free", "minimax/minimax-m2.5:free"]);
+// Route all "openai/*" models to Replit OpenAI EXCEPT known free/OpenRouter models
+const OPENAI_PREFIX = "openai/";
+// Route all "google/*" models to Replit Gemini
 const GEMINI_PREFIX = "google/";
 const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 const TEXT_EXTENSIONS = new Set([
@@ -387,8 +389,8 @@ router.post(
             res.write(`data: ${JSON.stringify({ content: event.delta.text })}\n\n`);
           }
         }
-      } else if (OPENAI_REPLIT_MODELS.has(conversation.model)) {
-        // ── GPT-4o via Replit OpenAI integration ──
+      } else if (conversation.model.startsWith(OPENAI_PREFIX) && !OPENROUTER_FREE_MODELS.has(conversation.model)) {
+        // ── GPT-4o (and future non-free OpenAI models) via Replit OpenAI integration ──
         const historyMessages = allMessages.slice(0, -1).map((m) => ({
           role: m.role as "user" | "assistant",
           content: m.content,
@@ -450,7 +452,7 @@ router.post(
           }
         }
       } else {
-        // ── Free models via OpenRouter (gpt-oss, minimax) ──
+        // ── Free/other models via OpenRouter (gpt-oss-120b:free, minimax:free) ──
         const historyMessages = allMessages.slice(0, -1).map((m) => ({
           role: m.role as "user" | "assistant",
           content: m.content,
