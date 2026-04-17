@@ -488,8 +488,9 @@ router.get("/anthropic/stats", async (req, res) => {
   const dailyMessages: Array<{ date: string; count: number }> = [];
   for (let i = 29; i >= 0; i--) {
     const d = new Date();
-    d.setDate(d.getDate() - i);
-    const dateStr = d.toISOString().split("T")[0];
+    d.setUTCDate(d.getUTCDate() - i);
+    d.setUTCHours(0, 0, 0, 0);
+    const dateStr = d.toISOString().split("T")[0]; // always UTC date
     dailyMessages.push({ date: dateStr, count: dateMap.get(dateStr) ?? 0 });
   }
 
