@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
 import AdminPage from "@/pages/admin";
+import StatsPage from "@/pages/stats";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { AuthModalProvider } from "@/lib/auth-modal-context";
 import { AuthModal } from "@/components/auth-modal";
@@ -26,6 +27,7 @@ function Router() {
       <Route path="/signup" component={Home} />
       <Route path="/c/:id" component={Home} />
       <Route path="/admin" component={AdminPage} />
+      <Route path="/stats" component={StatsPage} />
       <Route component={NotFound} />
     </Switch>
   );

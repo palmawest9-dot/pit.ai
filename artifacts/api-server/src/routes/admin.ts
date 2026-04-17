@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
-import { eq, max } from "drizzle-orm";
-import { db, users, sessions } from "@workspace/db";
+import { eq, max, count, desc, gte, sql, and } from "drizzle-orm";
+import { db, users, sessions, conversations, messages } from "@workspace/db";
 import { requireOwner, isOwnerEmail } from "../middlewares/require-auth";
 import { logger } from "../lib/logger";
 
@@ -145,6 +145,57 @@ router.post("/admin/users/:id/revoke", async (req, res) => {
   );
 
   res.json({ id: updated.id, email: updated.email, status: updated.status });
+});
+
+// ── GET /api/admin/stats ─────────────────────────────────────────────────────
+// Aggregate stats across all users: total messages, active users (7d), top users.
+router.get("/admin/stats", async (_req, res) => {
+  // Total messages across all users
+  const [totalMsgRow] = await db.select({ total: count() }).from(messages);
+
+  // Total users
+  const [totalUserRow] = await db.select({ total: count() }).from(users);
+
+  // Active users in last 7 days (sent at least one message)
+  const sevenDaysAgo = new Date();
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+
+  const activeRows = await db
+    .selectDistinct({ userId: conversations.userId })
+    .from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+    .where(
+      and(
+        eq(messages.role, "user"),
+        gte(messages.createdAt, sevenDaysAgo),
+        sql`${conversations.userId} IS NOT NULL`,
+      ),
+    );
+
+  // Top users by message count
+  const topUserRows = await db
+    .select({
+      userId: conversations.userId,
+      email: users.email,
+      total: count(),
+    })
+    .from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+    .innerJoin(users, eq(users.id, conversations.userId!))
+    .where(eq(messages.role, "user"))
+    .groupBy(conversations.userId, users.email)
+    .orderBy(desc(count()))
+    .limit(10);
+
+  res.json({
+    totalMessages: Number(totalMsgRow?.total ?? 0),
+    totalUsers: Number(totalUserRow?.total ?? 0),
+    activeUsers7d: activeRows.length,
+    topUsers: topUserRows.map((r) => ({
+      email: r.email,
+      count: Number(r.total),
+    })),
+  });
 });
 
 export default router;

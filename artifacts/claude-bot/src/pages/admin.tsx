@@ -5,6 +5,13 @@ import { useAuth } from "@/lib/auth-context";
 import { useToast } from "@/hooks/use-toast";
 import { format } from "date-fns";
 
+type AdminStats = {
+  totalMessages: number;
+  totalUsers: number;
+  activeUsers7d: number;
+  topUsers: Array<{ email: string; count: number }>;
+};
+
 type AdminUser = {
   id: number;
   email: string;
@@ -38,6 +45,7 @@ export default function AdminPage() {
   const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [users, setUsers] = useState<AdminUser[] | null>(null);
+  const [adminStats, setAdminStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,17 +56,23 @@ export default function AdminPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/admin/users", { credentials: "same-origin" });
-      if (res.status === 403) {
+      const [usersRes, statsRes] = await Promise.all([
+        fetch("/api/admin/users", { credentials: "same-origin" }),
+        fetch("/api/admin/stats", { credentials: "same-origin" }),
+      ]);
+      if (usersRes.status === 403) {
         setError("forbidden");
         return;
       }
-      if (!res.ok) {
-        setError(`Failed to load (${res.status})`);
+      if (!usersRes.ok) {
+        setError(`Failed to load (${usersRes.status})`);
         return;
       }
-      const data = (await res.json()) as AdminUser[];
+      const data = (await usersRes.json()) as AdminUser[];
       setUsers(data);
+      if (statsRes.ok) {
+        setAdminStats((await statsRes.json()) as AdminStats);
+      }
     } catch {
       setError("Network error");
     } finally {
@@ -213,6 +227,84 @@ export default function AdminPage() {
             }}
           >
             {error}
+          </div>
+        )}
+
+        {/* Admin aggregate stats */}
+        {adminStats && (
+          <div className="mb-6">
+            <p className="text-[11px] uppercase tracking-widest font-semibold text-white/30 mb-3 px-1">
+              System Overview
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-4">
+              {[
+                { label: "Total messages", value: adminStats.totalMessages },
+                { label: "Total users", value: adminStats.totalUsers },
+                { label: "Active users (7d)", value: adminStats.activeUsers7d },
+              ].map(({ label, value }) => (
+                <div
+                  key={label}
+                  className="rounded-xl px-4 py-3 flex flex-col gap-0.5"
+                  style={{
+                    background: "rgba(20,20,30,0.5)",
+                    border: "1px solid rgba(168,85,247,0.16)",
+                    backdropFilter: "blur(20px)",
+                    WebkitBackdropFilter: "blur(20px)",
+                    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
+                  }}
+                >
+                  <p className="text-[10px] uppercase tracking-widest text-white/30">{label}</p>
+                  <p className="text-xl font-bold text-white tracking-tight">{value}</p>
+                </div>
+              ))}
+            </div>
+            {adminStats.topUsers.length > 0 && (
+              <div
+                className="rounded-xl px-4 pt-4 pb-3"
+                style={{
+                  background: "rgba(20,20,30,0.5)",
+                  border: "1px solid rgba(168,85,247,0.16)",
+                  backdropFilter: "blur(20px)",
+                  WebkitBackdropFilter: "blur(20px)",
+                  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
+                }}
+              >
+                <p className="text-[10px] uppercase tracking-widest text-white/30 mb-3">
+                  Top users by messages
+                </p>
+                <div className="space-y-2">
+                  {adminStats.topUsers.map((u, i) => {
+                    const maxCount = adminStats.topUsers[0]?.count ?? 1;
+                    const pct = maxCount > 0 ? (u.count / maxCount) * 100 : 0;
+                    return (
+                      <div key={u.email}>
+                        <div className="flex items-center justify-between mb-0.5">
+                          <span className="text-xs text-white/70 truncate max-w-[220px]" title={u.email}>
+                            {i + 1}. {u.email}
+                          </span>
+                          <span className="text-xs text-white/35 ml-2 shrink-0">
+                            {u.count} msg{u.count !== 1 ? "s" : ""}
+                          </span>
+                        </div>
+                        <div
+                          className="w-full h-1 rounded-full overflow-hidden"
+                          style={{ background: "rgba(255,255,255,0.05)" }}
+                        >
+                          <div
+                            className="h-full rounded-full"
+                            style={{
+                              width: `${pct}%`,
+                              background: "rgba(168,85,247,0.7)",
+                              transition: "width 0.4s ease",
+                            }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 

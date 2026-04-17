@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
-  Plus, MessageSquare, Trash2, Loader2, Sparkles, X, Settings, Check, LogOut, Send, Shield,
+  Plus, MessageSquare, Trash2, Loader2, Sparkles, X, Settings, Check, LogOut, Send, Shield, BarChart3,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useAuthModal } from "@/lib/auth-modal-context";
@@ -491,6 +491,23 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           >
             <Send className="w-3.5 h-3.5 shrink-0" />
             <span className="whitespace-nowrap">Telegram</span>
+          </button>
+          <button
+            onClick={() => {
+              setLocation("/stats");
+              onClose();
+            }}
+            className={cn(
+              "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
+              location === "/stats"
+                ? "text-violet-300 bg-violet-500/15"
+                : "text-white/35 hover:text-white/70 hover:bg-white/5"
+            )}
+            data-testid="button-stats"
+            title="Usage stats"
+          >
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <span className="whitespace-nowrap">Stats</span>
           </button>
           {user?.isOwner && (
             <button

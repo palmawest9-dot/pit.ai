@@ -16,7 +16,7 @@ import {
   UpdateAnthropicConversationParams,
   UpdateAnthropicSettingsBody,
 } from "@workspace/api-zod";
-import { eq, asc, and } from "drizzle-orm";
+import { eq, asc, and, count, desc, gte, sql } from "drizzle-orm";
 
 if (!process.env.OPENROUTER_API_KEY) {
   console.warn("[anthropic] OPENROUTER_API_KEY not set — OpenRouter models will be unavailable.");
@@ -438,5 +438,67 @@ router.post(
     }
   },
 );
+
+// ── GET /anthropic/stats ─────────────────────────────────────────────────────
+
+router.get("/anthropic/stats", async (req, res) => {
+  const userId = req.userId!;
+
+  // Total conversations for this user
+  const [convRow] = await db
+    .select({ total: count() })
+    .from(conversations)
+    .where(eq(conversations.userId, userId));
+
+  // Messages per model (user messages only)
+  const modelRows = await db
+    .select({ model: conversations.model, total: count() })
+    .from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+    .where(and(eq(conversations.userId, userId), eq(messages.role, "user")))
+    .groupBy(conversations.model)
+    .orderBy(desc(count()));
+
+  const totalMessages = modelRows.reduce((sum, r) => sum + Number(r.total), 0);
+  const favoriteModel = modelRows[0]?.model ?? "none";
+
+  // Daily user-message counts for the last 30 days
+  const thirtyDaysAgo = new Date();
+  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 29);
+
+  const dailyRows = await db
+    .select({
+      date: sql<string>`to_char(${messages.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`.as("date"),
+      total: count(),
+    })
+    .from(messages)
+    .innerJoin(conversations, eq(messages.conversationId, conversations.id))
+    .where(
+      and(
+        eq(conversations.userId, userId),
+        eq(messages.role, "user"),
+        gte(messages.createdAt, thirtyDaysAgo),
+      ),
+    )
+    .groupBy(sql`to_char(${messages.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`)
+    .orderBy(sql`to_char(${messages.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`);
+
+  const dateMap = new Map(dailyRows.map((r) => [r.date, Number(r.total)]));
+  const dailyMessages: Array<{ date: string; count: number }> = [];
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    const dateStr = d.toISOString().split("T")[0];
+    dailyMessages.push({ date: dateStr, count: dateMap.get(dateStr) ?? 0 });
+  }
+
+  res.json({
+    totalConversations: Number(convRow?.total ?? 0),
+    totalMessages,
+    favoriteModel,
+    messagesByModel: modelRows.map((r) => ({ model: r.model, count: Number(r.total) })),
+    dailyMessages,
+  });
+});
 
 export default router;
