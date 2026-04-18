@@ -8,7 +8,7 @@ import {
 import {
   Zap, TrendingDown, DollarSign, Activity,
   Bot, Cpu, Clock, AlertTriangle, CheckCircle, BarChart2,
-  Layers, ArrowUpRight, ArrowDownRight, Minus,
+  Layers,
   Terminal, Plus, ExternalLink, Sparkles, FlaskConical,
   RotateCcw, Power, Trash2, Loader2, Eye, EyeOff,
   KeyRound,
@@ -282,17 +282,6 @@ function SparkLine({ data, color = "#8b5cf6" }: { data: number[]; color?: string
         <Line type="monotone" dataKey="v" stroke={color} strokeWidth={1.5} dot={false} />
       </LineChart>
     </ResponsiveContainer>
-  );
-}
-
-function Trend({ value, inverse = false }: { value: number; inverse?: boolean }) {
-  const good = inverse ? value < 0 : value >= 0;
-  if (value === 0) return <span className="flex items-center gap-0.5 text-white/30 text-xs"><Minus className="w-3 h-3" />0%</span>;
-  return (
-    <span className={cn("flex items-center gap-0.5 text-xs font-medium", good ? "text-emerald-400" : "text-red-400")}>
-      {good ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
-      {Math.abs(value)}%
-    </span>
   );
 }
 
