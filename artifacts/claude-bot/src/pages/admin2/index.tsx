@@ -11,7 +11,7 @@ import {
   Layers,
   Terminal, Plus, ExternalLink, Sparkles, FlaskConical,
   RotateCcw, Power, Trash2, Loader2,
-  KeyRound, Download, Bell,
+  KeyRound, Download, Bell, Radio, XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi, type AdminMe, type Provider, type Chatbot, type UsageLog } from "@/lib/admin-api";
@@ -330,6 +330,10 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
   const [delPending, setDelPending] = useState(false);
   const [toggling,   setToggling]   = useState<number | null>(null);
 
+  type TestStatus = { loading: boolean; ok?: boolean; latencyMs?: number; httpStatus?: number; error?: string };
+  const [testStatus, setTestStatus] = useState<Record<number, TestStatus>>({});
+  const [checkingAll, setCheckingAll] = useState(false);
+
   const { providers, chatbots, auditLogs, usageRaw, loading, auditLoading } = useDashboardData(dateRange);
 
   const { data: budgetStatus } = useQuery({
@@ -441,6 +445,25 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
       toast.success(p.isActive ? "Provider disabled" : "Provider enabled");
     } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); }
     finally { setToggling(null); }
+  };
+
+  const handleTest = async (p: Provider) => {
+    setTestStatus(s => ({ ...s, [p.id]: { loading: true } }));
+    const t0 = Date.now();
+    try {
+      const res = await adminApi.providers.test(p.id);
+      const latencyMs = Date.now() - t0;
+      setTestStatus(s => ({ ...s, [p.id]: { loading: false, ok: res.ok, latencyMs, httpStatus: res.status, error: res.error } }));
+    } catch (e) {
+      setTestStatus(s => ({ ...s, [p.id]: { loading: false, ok: false, error: e instanceof Error ? e.message : "Failed" } }));
+    }
+  };
+
+  const handleCheckAll = async () => {
+    if (providers.length === 0) return;
+    setCheckingAll(true);
+    await Promise.all(providers.map(p => handleTest(p)));
+    setCheckingAll(false);
   };
 
   const providerOptions = [{ value: "all", label: "All Providers" }, ...providers.map(p => ({ value: String(p.id), label: p.label || p.providerName }))];
@@ -760,9 +783,21 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
         {/* ── API keys / providers panel ────────────────────────────── */}
         <Panel>
           <PanelHeader action={
-            <Button size="sm" className="h-7 text-xs" onClick={() => setEditing("new")}>
-              <Plus className="w-3.5 h-3.5 mr-1" />Add Provider
-            </Button>
+            <div className="flex items-center gap-2">
+              {providers.length > 0 && (
+                <button
+                  onClick={handleCheckAll}
+                  disabled={checkingAll}
+                  className="flex items-center gap-1.5 h-7 px-2.5 rounded text-xs font-medium bg-white/[0.05] border border-white/[0.08] text-white/50 hover:text-violet-300 hover:bg-violet-500/10 hover:border-violet-500/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {checkingAll ? <Loader2 className="w-3 h-3 animate-spin" /> : <Radio className="w-3 h-3" />}
+                  Check all
+                </button>
+              )}
+              <Button size="sm" className="h-7 text-xs" onClick={() => setEditing("new")}>
+                <Plus className="w-3.5 h-3.5 mr-1" />Add Provider
+              </Button>
+            </div>
           }>
             <span className="flex items-center gap-2"><KeyRound className="w-4 h-4 text-violet-400" />API Keys &amp; Providers</span>
           </PanelHeader>
@@ -773,7 +808,9 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
             <EmptyState icon={KeyRound} title="No providers yet" sub="Add your first AI provider to start using chatbots." cta="Add Provider" onCta={() => setEditing("new")} />
           ) : (
             <div className="divide-y divide-white/[0.04]">
-              {providers.map(p => (
+              {providers.map(p => {
+                const ts = testStatus[p.id];
+                return (
                 <div key={p.id} className="flex items-center gap-4 px-4 py-3 hover:bg-white/[0.02] transition-colors">
                   {/* status dot */}
                   <div className={cn("w-2 h-2 rounded-full shrink-0 mt-0.5", p.isActive ? "bg-emerald-400" : "bg-white/20")} />
@@ -785,6 +822,31 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
                       <span className="text-[10px] text-white/30 font-mono">{p.providerName}</span>
                       {p.defaultModel && <span className="text-[10px] text-violet-400/70 bg-violet-500/10 px-1.5 py-0.5 rounded">{p.defaultModel}</span>}
                       {!p.isActive && <span className="text-[10px] text-white/30 bg-white/[0.05] px-1.5 py-0.5 rounded">disabled</span>}
+                      {/* inline test status badge */}
+                      {ts && (
+                        ts.loading ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-white/40 bg-white/[0.05] px-1.5 py-0.5 rounded">
+                            <Loader2 className="w-2.5 h-2.5 animate-spin" />testing…
+                          </span>
+                        ) : ts.ok ? (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded">
+                            <CheckCircle className="w-2.5 h-2.5" />
+                            OK{ts.latencyMs != null ? ` · ${ts.latencyMs}ms` : ""}
+                            {ts.httpStatus != null ? ` · HTTP ${ts.httpStatus}` : ""}
+                          </span>
+                        ) : (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <span className="inline-flex items-center gap-1 text-[10px] text-red-400 bg-red-500/10 border border-red-500/20 px-1.5 py-0.5 rounded cursor-default">
+                                <XCircle className="w-2.5 h-2.5" />Unreachable
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent className="text-xs max-w-xs break-words">
+                              {ts.error ?? "Connection failed"}
+                            </TooltipContent>
+                          </Tooltip>
+                        )
+                      )}
                     </div>
                     <div className="flex items-center gap-3 mt-1">
                       <MaskedKey value={p.apiKeyMasked} />
@@ -794,6 +856,16 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
 
                   {/* actions */}
                   <div className="flex items-center gap-1 shrink-0">
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button onClick={() => handleTest(p)} disabled={ts?.loading}
+                          className="p-1.5 rounded-lg text-white/40 hover:text-cyan-400 hover:bg-cyan-500/10 transition-colors disabled:opacity-40">
+                          {ts?.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Radio className="w-3.5 h-3.5" />}
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="text-xs">Test connection</TooltipContent>
+                    </Tooltip>
+
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <button onClick={() => setRotating(p)}
@@ -825,7 +897,8 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
                     </Tooltip>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </Panel>

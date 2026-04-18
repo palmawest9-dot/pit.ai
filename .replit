@@ -30,8 +30,16 @@ OWNER_EMAIL = "ferdousrahman329@gmail.com"
 OWNER_TELEGRAM_CHAT_ID = "1366712263"
 
 [[ports]]
+localPort = 8080
+externalPort = 80
+
+[[ports]]
 localPort = 8082
 externalPort = 3001
+
+[[ports]]
+localPort = 18689
+externalPort = 3002
 
 [[ports]]
 localPort = 18690
