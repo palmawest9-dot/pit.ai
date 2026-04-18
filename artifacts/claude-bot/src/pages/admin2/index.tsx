@@ -11,7 +11,7 @@ import {
   Layers,
   Terminal, Plus, ExternalLink, Sparkles, FlaskConical,
   RotateCcw, Power, Trash2, Loader2,
-  KeyRound, Download,
+  KeyRound, Download, Bell,
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi, type AdminMe, type Provider, type Chatbot, type UsageLog } from "@/lib/admin-api";
@@ -184,13 +184,17 @@ function SparkLine({ data, color = "#8b5cf6" }: { data: number[]; color?: string
 interface KpiCardProps {
   label: string; value: string | number; icon: React.ElementType; iconColor: string;
   sparkData?: number[]; sparkColor?: string; tooltip?: string; loading?: boolean;
+  badge?: React.ReactNode;
 }
-function KpiCard({ label, value, icon: Icon, iconColor, sparkData, sparkColor, tooltip, loading }: KpiCardProps) {
+function KpiCard({ label, value, icon: Icon, iconColor, sparkData, sparkColor, tooltip, loading, badge }: KpiCardProps) {
   const card = (
     <div className="rounded-xl p-4 flex flex-col gap-3 bg-white/[0.025] border border-white/[0.07] hover:border-white/[0.12] hover:bg-white/[0.035] transition-colors">
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-[11px] text-white/40 uppercase tracking-wider leading-none mb-2">{label}</p>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 mb-2">
+            <p className="text-[11px] text-white/40 uppercase tracking-wider leading-none">{label}</p>
+            {badge}
+          </div>
           {loading ? <Skeleton className="h-7 w-24 rounded" /> : <p className="text-2xl font-bold text-white leading-tight tabular-nums">{value}</p>}
         </div>
         <div className={cn("w-8 h-8 rounded-lg flex items-center justify-center shrink-0", iconColor)}>
@@ -327,6 +331,15 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
   const [toggling,   setToggling]   = useState<number | null>(null);
 
   const { providers, chatbots, auditLogs, usageRaw, loading, auditLoading } = useDashboardData(dateRange);
+
+  const { data: budgetStatus } = useQuery({
+    queryKey: ["admin2", "budget-status"],
+    queryFn: adminApi.budget.status,
+    staleTime: 60_000,
+  });
+  const budgetPct = budgetStatus?.budget && budgetStatus.budget > 0
+    ? budgetStatus.currentCost / budgetStatus.budget
+    : null;
 
   /* derived real data */
   const summary      = useMemo(() => computeSummary(usageRaw),               [usageRaw]);
@@ -470,7 +483,11 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
           <KpiCard loading={loading} icon={Layers}     iconColor="bg-blue-500/20   text-blue-400"     label="Input Tokens"          value={summary.inputTokens >= 1000 ? (summary.inputTokens/1000).toFixed(1)+"k" : String(summary.inputTokens)}   sparkData={sparklines.inputTok}  sparkColor="#3b82f6" tooltip="Sum of prompt tokens sent to the LLM provider." />
           <KpiCard loading={loading} icon={BarChart2}  iconColor="bg-cyan-500/20   text-cyan-400"     label="Output Tokens"         value={summary.outputTokens >= 1000 ? (summary.outputTokens/1000).toFixed(1)+"k" : String(summary.outputTokens)}  sparkData={sparklines.outputTok} sparkColor="#06b6d4" tooltip="Sum of completion tokens returned by the LLM provider." />
           <KpiCard loading={loading} icon={Activity}   iconColor="bg-indigo-500/20 text-indigo-400"   label="Avg Tokens / Response"  value={summary.avgTokensPerResponse.toLocaleString()}               sparkData={sparklines.avgTok}    sparkColor="#6366f1" tooltip="avgTokensPerResponse = total_output_tokens ÷ total_requests" />
-          <KpiCard loading={loading} icon={DollarSign} iconColor="bg-emerald-500/20 text-emerald-400" label="Est. Cost"              value={"$" + summary.estimatedCost.toFixed(summary.estimatedCost < 0.01 ? 5 : 2)} sparkData={sparklines.cost} sparkColor="#10b981" tooltip="estimatedCost = Σ(input_tokens × $3/M + output_tokens × $15/M)" />
+          <KpiCard loading={loading} icon={DollarSign} iconColor={budgetPct != null && budgetPct >= 1 ? "bg-red-500/20 text-red-400" : budgetPct != null && budgetPct >= 0.75 ? "bg-amber-500/20 text-amber-400" : "bg-emerald-500/20 text-emerald-400"} label="Est. Cost" value={"$" + summary.estimatedCost.toFixed(summary.estimatedCost < 0.01 ? 5 : 2)} sparkData={sparklines.cost} sparkColor={budgetPct != null && budgetPct >= 1 ? "#ef4444" : budgetPct != null && budgetPct >= 0.75 ? "#f59e0b" : "#10b981"} tooltip={`estimatedCost = Σ(input_tokens × $3/M + output_tokens × $15/M)${budgetStatus?.budget ? `\n\nMonthly budget: $${budgetStatus.budget.toFixed(2)} · ${((budgetPct ?? 0) * 100).toFixed(1)}% used` : ""}`} badge={budgetPct != null && budgetPct >= 0.75 ? (
+            <span className={cn("inline-flex items-center gap-0.5 px-1 py-0.5 rounded text-[10px] font-semibold leading-none", budgetPct >= 1 ? "bg-red-500/20 text-red-400" : "bg-amber-500/20 text-amber-400")}>
+              <Bell className="w-2 h-2" />{budgetPct >= 1 ? "Over" : "≥75%"}
+            </span>
+          ) : undefined} />
           <KpiCard loading={loading} icon={TrendingDown} iconColor="bg-pink-500/20 text-pink-400"     label="Success Rate"           value={summary.successRate + "%"}                                   sparkData={sparklines.requests}  sparkColor="#f43f5e" tooltip="Percentage of requests that completed successfully." />
         </div>
 

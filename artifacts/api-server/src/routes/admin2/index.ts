@@ -7,6 +7,7 @@ import settingsRouter from "./settings";
 import adminUsersRouter from "./admin-users";
 import logsRouter from "./logs";
 import testConsoleRouter from "./test-console";
+import budgetRouter from "./budget";
 
 const router = Router();
 
@@ -35,5 +36,6 @@ router.use("/admin2/settings", settingsRouter);
 router.use("/admin2/admin-users", adminUsersRouter);
 router.use("/admin2/logs", logsRouter);
 router.use("/admin2/test-console", testConsoleRouter);
+router.use("/admin2/budget", budgetRouter);
 
 export default router;

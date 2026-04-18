@@ -1,7 +1,7 @@
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Save, Trash2, Plus, Loader2, ChevronDown, ChevronRight } from "lucide-react";
+import { Save, Trash2, Plus, Loader2, ChevronDown, ChevronRight, DollarSign, Bell } from "lucide-react";
 import { adminApi, type AdminMe } from "@/lib/admin-api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
@@ -17,11 +17,137 @@ const GROUP_LABELS: Record<string, string> = {
 };
 
 function groupKey(key: string): string {
+  if (key.startsWith("budget.")) return "budget";
   if (key.startsWith("branding.")) return "branding";
   if (key.startsWith("logging.") || key.startsWith("log.")) return "logging";
   if (key.startsWith("feature.") || key.startsWith("features.")) return "feature";
   if (key.startsWith("global.") || key.startsWith("default.")) return "global";
   return "other";
+}
+
+function BudgetSection({ onSave }: { onSave: (key: string, value: string) => Promise<void> }) {
+  const { data: settings, isLoading: settingsLoading } = useQuery({
+    queryKey: ["admin2", "settings"],
+    queryFn: adminApi.settings.list,
+  });
+  const { data: budgetStatus } = useQuery({
+    queryKey: ["admin2", "budget-status"],
+    queryFn: adminApi.budget.status,
+    staleTime: 30_000,
+  });
+
+  const rawBudget = settings?.["budget.monthly_usd"];
+  const currentBudget = rawBudget != null ? Number(rawBudget) : null;
+
+  const [editing, setEditing] = useState(false);
+  const [inputVal, setInputVal] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const startEdit = () => {
+    setInputVal(currentBudget != null ? String(currentBudget) : "");
+    setEditing(true);
+  };
+
+  const handleSave = async () => {
+    const n = parseFloat(inputVal);
+    if (isNaN(n) || n < 0) { toast.error("Enter a valid positive number"); return; }
+    setSaving(true);
+    await onSave("budget.monthly_usd", JSON.stringify(n));
+    setSaving(false);
+    setEditing(false);
+  };
+
+  const handleRemove = async () => {
+    setSaving(true);
+    await onSave("budget.monthly_usd", JSON.stringify(null));
+    setSaving(false);
+  };
+
+  const cost = budgetStatus?.currentCost ?? 0;
+  const budget = budgetStatus?.budget ?? currentBudget;
+  const pct = budget && budget > 0 ? Math.min((cost / budget) * 100, 100) : null;
+  const barColor = pct == null ? "bg-violet-500" : pct >= 100 ? "bg-red-500" : pct >= 75 ? "bg-amber-500" : "bg-emerald-500";
+
+  return (
+    <div className="rounded-xl overflow-hidden mb-6" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+      <div className="flex items-center gap-2.5 px-4 py-3 border-b border-white/[0.06]">
+        <div className="w-7 h-7 rounded-lg bg-emerald-500/15 flex items-center justify-center">
+          <DollarSign className="w-3.5 h-3.5 text-emerald-400" />
+        </div>
+        <span className="text-sm font-medium text-white/70">Monthly Cost Budget</span>
+        {pct != null && pct >= 75 && (
+          <span className={`ml-auto inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold ${pct >= 100 ? "bg-red-500/20 text-red-400" : "bg-amber-500/20 text-amber-400"}`}>
+            <Bell className="w-2.5 h-2.5" />
+            {pct >= 100 ? "Over budget" : "Near limit"}
+          </span>
+        )}
+      </div>
+      <div className="p-4 space-y-4">
+        <p className="text-xs text-white/35 leading-relaxed">
+          Set a monthly spending ceiling. You'll receive a Telegram notification at <strong className="text-white/50">75%</strong> and <strong className="text-white/50">100%</strong> of the budget.
+          Cost is calculated as <span className="font-mono text-violet-300/60">input × $3/M + output × $15/M</span>.
+        </p>
+
+        {settingsLoading ? (
+          <Skeleton className="h-10 rounded-lg" />
+        ) : editing ? (
+          <div className="flex items-center gap-2">
+            <div className="relative flex-1">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-white/40 text-sm">$</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={inputVal}
+                onChange={e => setInputVal(e.target.value)}
+                onKeyDown={e => { if (e.key === "Enter") handleSave(); if (e.key === "Escape") setEditing(false); }}
+                autoFocus
+                placeholder="e.g. 50.00"
+                className="w-full pl-6 pr-3 py-2 bg-white/[0.04] border border-violet-500/30 rounded-lg text-sm text-white focus:outline-none focus:border-violet-500/60 font-mono"
+              />
+            </div>
+            <Button size="sm" onClick={handleSave} disabled={saving}>
+              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+            </Button>
+            <button onClick={() => setEditing(false)} className="px-2 py-1.5 text-xs text-white/30 hover:text-white transition-colors">✕</button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-3">
+            <div className="flex-1 flex items-center gap-3 rounded-lg px-3 py-2 bg-white/[0.02] border border-white/[0.05]">
+              {currentBudget != null ? (
+                <span className="text-sm font-semibold text-emerald-400 font-mono">${currentBudget.toFixed(2)}<span className="text-white/30 text-xs font-normal ml-1">/mo</span></span>
+              ) : (
+                <span className="text-sm text-white/25 italic">No budget set</span>
+              )}
+            </div>
+            <button onClick={startEdit}
+              className="px-3 py-2 rounded-lg text-xs font-medium text-white/50 border border-white/[0.07] hover:border-violet-500/40 hover:text-violet-300 transition-colors bg-white/[0.02]">
+              {currentBudget != null ? "Change" : "Set Budget"}
+            </button>
+            {currentBudget != null && (
+              <button onClick={handleRemove} disabled={saving}
+                className="p-2 rounded-lg text-white/20 hover:text-red-400 hover:bg-red-500/10 transition-colors border border-white/[0.07]">
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {budget != null && budget > 0 && budgetStatus && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs text-white/40">
+              <span>This month: <span className="text-white/70 font-mono">${cost.toFixed(4)}</span></span>
+              <span>Budget: <span className="text-white/70 font-mono">${budget.toFixed(2)}</span></span>
+            </div>
+            <div className="h-1.5 rounded-full bg-white/[0.06] overflow-hidden">
+              <div className={`h-full rounded-full transition-all ${barColor}`} style={{ width: `${pct ?? 0}%` }} />
+            </div>
+            <p className="text-[11px] text-white/25">{budgetStatus.month} · {pct?.toFixed(1)}% used</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 function SettingRow({ settingKey, value, onSave, onDelete }: {
@@ -180,6 +306,8 @@ export default function SettingsPage({ me: _me }: { me: AdminMe }) {
         <h1 className="text-xl font-semibold text-white">App Settings</h1>
         <p className="text-sm text-white/40 mt-0.5">{totalCount} setting{totalCount !== 1 ? "s" : ""} · click a value to edit</p>
       </div>
+
+      <BudgetSection onSave={handleSave} />
 
       {isLoading ? (
         <div className="space-y-2">{Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-12 rounded-xl" />)}</div>

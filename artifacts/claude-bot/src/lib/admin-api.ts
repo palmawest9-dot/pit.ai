@@ -160,4 +160,8 @@ export const adminApi = {
     request<{ ok: boolean; response?: string; latencyMs: number; tokens?: { input: number | null; output: number | null; total: number | null }; error?: string }>(
       "/test-console", { method: "POST", body: JSON.stringify(body) }
     ),
+
+  budget: {
+    status: () => request<{ month: string; budget: number | null; currentCost: number; pct: number | null }>("/budget/status"),
+  },
 };

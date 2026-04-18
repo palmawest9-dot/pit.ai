@@ -20,30 +20,6 @@ integrations = ["github:1.0.0"]
 path = "scripts/post-merge.sh"
 timeoutMs = 20000
 
-[[ports]]
-localPort = 8080
-externalPort = 8080
-
-[[ports]]
-localPort = 8081
-externalPort = 80
-
-[[ports]]
-localPort = 8082
-externalPort = 3002
-
-[[ports]]
-localPort = 8099
-externalPort = 8099
-
-[[ports]]
-localPort = 18689
-externalPort = 3000
-
-[[ports]]
-localPort = 18690
-externalPort = 3001
-
 [nix]
 channel = "stable-25_05"
 
@@ -52,3 +28,11 @@ channel = "stable-25_05"
 [userenv.shared]
 OWNER_EMAIL = "ferdousrahman329@gmail.com"
 OWNER_TELEGRAM_CHAT_ID = "1366712263"
+
+[[ports]]
+localPort = 8082
+externalPort = 3001
+
+[[ports]]
+localPort = 18690
+externalPort = 3000
