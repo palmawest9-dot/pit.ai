@@ -3,6 +3,8 @@ import { logger } from "./lib/logger";
 import { startTelegramBot } from "./telegram";
 import { initAgentWs } from "./agent-ws";
 import { setBot } from "./lib/telegram-notifier";
+import { assertEncryptionKeyConfigured } from "./lib/crypto";
+import { seedAdminIfNeeded } from "./lib/seed-admin";
 
 const rawPort = process.env["PORT"];
 
@@ -17,6 +19,10 @@ const port = Number(rawPort);
 if (Number.isNaN(port) || port <= 0) {
   throw new Error(`Invalid PORT value: "${rawPort}"`);
 }
+
+// Run startup checks and seeding (non-blocking)
+assertEncryptionKeyConfigured();
+void seedAdminIfNeeded();
 
 const server = app.listen(port, (err?: Error) => {
   if (err) {

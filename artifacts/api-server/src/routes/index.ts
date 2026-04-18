@@ -2,6 +2,7 @@ import { Router, type IRouter } from "express";
 import healthRouter from "./health";
 import authRouter from "./auth";
 import adminRouter from "./admin";
+import admin2Router from "./admin2/index";
 import linkRouter from "./link";
 import anthropicRouter from "./anthropic/index";
 import claudeProxyRouter from "./claude-proxy";
@@ -17,6 +18,7 @@ router.use(claudeProxyRouter);
 // Authenticated
 router.use(linkRouter);
 router.use(adminRouter);
+router.use(admin2Router);
 router.use(requireAuth, anthropicRouter);
 
 export default router;
