@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Plus, UserX, ChevronDown, Loader2 } from "lucide-react";
+import { Plus, UserX, ChevronDown, Loader2, Search } from "lucide-react";
 import { adminApi, type AdminUser, type AdminRole, type AdminMe } from "@/lib/admin-api";
 import { ConfirmDialog } from "@/components/admin2/ConfirmDialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,8 +27,9 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
   const qc = useQueryClient();
   const { data: users, isLoading } = useQuery({ queryKey: ["admin2", "admin-users"], queryFn: adminApi.adminUsers.list });
 
+  const [search, setSearch] = useState("");
   const [addOpen, setAddOpen] = useState(false);
-  const [addUserId, setAddUserId] = useState("");
+  const [addEmail, setAddEmail] = useState("");
   const [addRole, setAddRole] = useState<AdminRole>("viewer");
   const [addSaving, setAddSaving] = useState(false);
   const [deactivating, setDeactivating] = useState<AdminUser | null>(null);
@@ -37,16 +38,22 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
 
   const isSuperadmin = me.role === "superadmin";
 
+  const filtered = useMemo(() => {
+    if (!users) return [];
+    const q = search.toLowerCase();
+    if (!q) return users;
+    return users.filter(u => u.email.toLowerCase().includes(q) || u.role.includes(q));
+  }, [users, search]);
+
   const handleAdd = async () => {
-    const uid = Number(addUserId);
-    if (!Number.isFinite(uid) || uid <= 0) { toast.error("Enter a valid user ID"); return; }
+    if (!addEmail.trim() || !addEmail.includes("@")) { toast.error("Enter a valid email address"); return; }
     setAddSaving(true);
     try {
-      await adminApi.adminUsers.add(uid, addRole);
+      await adminApi.adminUsers.add(addEmail.trim(), addRole);
       await qc.invalidateQueries({ queryKey: ["admin2", "admin-users"] });
       toast.success("Admin user added");
       setAddOpen(false);
-      setAddUserId("");
+      setAddEmail("");
       setAddRole("viewer");
     } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); }
     finally { setAddSaving(false); }
@@ -86,30 +93,43 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
         )}
       </div>
 
+      {/* Search */}
+      <div className="relative mb-4">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
+        <input
+          type="text"
+          placeholder="Filter by email or role…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full bg-white/[0.04] border border-white/10 rounded-lg pl-8 pr-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50"
+        />
+      </div>
+
       <div className="rounded-xl overflow-hidden" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
         {isLoading ? (
           <div className="p-4 space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-12 rounded-lg" />)}</div>
-        ) : !users?.length ? (
-          <p className="text-center text-white/30 text-sm py-12">No admin users.</p>
+        ) : !filtered.length ? (
+          <p className="text-center text-white/30 text-sm py-12">{search ? "No matches." : "No admin users."}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-white/[0.06] text-[11px] uppercase tracking-wider text-white/30">
-                  <th className="text-left px-4 py-3 font-medium">User ID</th>
+                  <th className="text-left px-4 py-3 font-medium">Email</th>
                   <th className="text-left px-4 py-3 font-medium">Role</th>
                   <th className="text-left px-4 py-3 font-medium">Status</th>
-                  <th className="text-left px-4 py-3 font-medium">Added</th>
+                  <th className="text-left px-4 py-3 font-medium">Granted</th>
+                  <th className="text-left px-4 py-3 font-medium">Last Modified</th>
                   {isSuperadmin && <th className="text-right px-4 py-3 font-medium">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
-                {users.map((u) => {
+                {filtered.map((u) => {
                   const isMe = u.id === me.adminUserId;
                   return (
                     <tr key={u.id} className="hover:bg-white/[0.02]">
                       <td className="px-4 py-3">
-                        <div className="font-mono text-white/70 text-xs">user #{u.userId}</div>
+                        <div className="text-white/80 text-sm">{u.email}</div>
                         {isMe && <div className="text-[10px] text-violet-400">You</div>}
                       </td>
                       <td className="px-4 py-3">
@@ -137,6 +157,9 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
                       </td>
                       <td className="px-4 py-3 text-xs text-white/35">
                         {new Date(u.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-white/30">
+                        {new Date(u.updatedAt).toLocaleString()}
                       </td>
                       {isSuperadmin && (
                         <td className="px-4 py-3">
@@ -166,12 +189,13 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
             <DialogTitle className="text-white">Add Admin User</DialogTitle>
           </DialogHeader>
           <div className="space-y-3 mt-1">
-            <p className="text-xs text-white/50">Enter the user ID of an existing active user.</p>
+            <p className="text-xs text-white/50">Enter the email address of an existing active user.</p>
             <div>
-              <label className="block text-xs text-white/50 mb-1">User ID</label>
-              <input type="number" placeholder="7"
+              <label className="block text-xs text-white/50 mb-1">Email</label>
+              <input type="email" placeholder="user@example.com"
                 className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50"
-                value={addUserId} onChange={(e) => setAddUserId(e.target.value)} />
+                value={addEmail} onChange={(e) => setAddEmail(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") handleAdd(); }} />
             </div>
             <div>
               <label className="block text-xs text-white/50 mb-1">Role</label>
@@ -193,7 +217,7 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
 
       <ConfirmDialog
         open={!!deactivating}
-        title={`Revoke admin access for user #${deactivating?.userId}?`}
+        title={`Revoke admin access for ${deactivating?.email}?`}
         description="They will no longer be able to access the admin panel."
         confirmLabel="Revoke"
         loading={deactPending}

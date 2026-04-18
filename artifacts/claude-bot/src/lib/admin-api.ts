@@ -44,7 +44,8 @@ export interface AdminUser {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
-  email?: string;
+  email: string;
+  userStatus?: string;
 }
 
 export interface AuditLog {
@@ -131,12 +132,12 @@ export const adminApi = {
 
   adminUsers: {
     list: () => request<AdminUser[]>("/admin-users"),
-    add: (userId: number, role: AdminRole) =>
-      request<AdminUser>("/admin-users", { method: "POST", body: JSON.stringify({ userId, role }) }),
+    add: (email: string, role: AdminRole) =>
+      request<AdminUser>("/admin-users", { method: "POST", body: JSON.stringify({ email, role }) }),
     updateRole: (id: number, role: AdminRole) =>
-      request<AdminUser>(`/admin-users/${id}/role`, { method: "PATCH", body: JSON.stringify({ role }) }),
+      request<AdminUser>(`/admin-users/${id}`, { method: "PATCH", body: JSON.stringify({ role }) }),
     deactivate: (id: number) =>
-      request<AdminUser>(`/admin-users/${id}/deactivate`, { method: "POST" }),
+      request<AdminUser>(`/admin-users/${id}`, { method: "PATCH", body: JSON.stringify({ isActive: false }) }),
   },
 
   logs: {

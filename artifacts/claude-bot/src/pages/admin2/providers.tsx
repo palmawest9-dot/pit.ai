@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, RotateCcw, Power, TestTube2, Loader2, Eye, EyeOff, Check, X } from "lucide-react";
+import { Plus, Pencil, Trash2, RotateCcw, Power, TestTube2, Loader2, Eye, EyeOff, Check, X, Search } from "lucide-react";
 import { adminApi, type Provider, type AdminMe } from "@/lib/admin-api";
 import { ConfirmDialog } from "@/components/admin2/ConfirmDialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -141,6 +141,7 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
   const qc = useQueryClient();
   const { data: providers, isLoading } = useQuery({ queryKey: ["admin2", "providers"], queryFn: adminApi.providers.list });
 
+  const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Provider | null | "new">(null);
   const [deleting, setDeleting] = useState<Provider | null>(null);
   const [rotating, setRotating] = useState<Provider | null>(null);
@@ -149,6 +150,13 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
   const [testing, setTesting] = useState<number | null>(null);
   const [testResults, setTestResults] = useState<Record<number, { ok: boolean; msg: string }>>({});
   const [toggling, setToggling] = useState<number | null>(null);
+
+  const filtered = useMemo(() => {
+    if (!providers) return [];
+    const q = search.toLowerCase();
+    if (!q) return providers;
+    return providers.filter(p => p.label.toLowerCase().includes(q) || p.providerName.toLowerCase().includes(q) || (p.defaultModel ?? "").toLowerCase().includes(q));
+  }, [providers, search]);
 
   const handleSave = async (form: FormState) => {
     setSaving(true);
@@ -213,11 +221,19 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
         </Button>
       </div>
 
+      {/* Search */}
+      <div className="relative mb-4">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
+        <input type="text" placeholder="Filter by name, provider type, or model…" value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full bg-white/[0.04] border border-white/10 rounded-lg pl-8 pr-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50" />
+      </div>
+
       <div className="rounded-xl overflow-hidden" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
         {isLoading ? (
           <div className="p-4 space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-14 rounded-lg" />)}</div>
-        ) : !providers?.length ? (
-          <p className="text-center text-white/30 text-sm py-12">No providers yet. Add one to get started.</p>
+        ) : !filtered.length ? (
+          <p className="text-center text-white/30 text-sm py-12">{search ? "No matches." : "No providers yet. Add one to get started."}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -228,11 +244,12 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
                   <th className="text-left px-4 py-3 font-medium">Model</th>
                   <th className="text-left px-4 py-3 font-medium">Key</th>
                   <th className="text-left px-4 py-3 font-medium">Status</th>
+                  <th className="text-left px-4 py-3 font-medium">Updated</th>
                   <th className="text-right px-4 py-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
-                {providers.map((p) => {
+                {filtered.map((p) => {
                   const testR = testResults[p.id];
                   return (
                     <tr key={p.id} className="hover:bg-white/[0.02]">
@@ -258,6 +275,9 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
                             {testR.msg}
                           </div>
                         )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-white/30">
+                        {new Date(p.updatedAt).toLocaleDateString()}
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex items-center justify-end gap-1">

@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Copy, Power, Loader2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Copy, Power, Loader2, Search, TestTube2 } from "lucide-react";
 import { adminApi, type Chatbot, type Provider, type AdminMe } from "@/lib/admin-api";
 import { ConfirmDialog } from "@/components/admin2/ConfirmDialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -10,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 
 type FormState = {
   name: string; slug: string; model: string; systemPrompt: string;
-  providerId: string; isActive: boolean; temperature: string; maxTokens: string;
+  providerId: string; isActive: boolean; temperature: string; topP: string; maxTokens: string;
 };
 
 function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
@@ -25,6 +26,7 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
     providerId: initial?.providerId != null ? String(initial.providerId) : "",
     isActive: initial?.isActive ?? true,
     temperature: initial?.temperature != null ? String(initial.temperature) : "0.7",
+    topP: initial?.topP != null ? String(initial.topP) : "",
     maxTokens: initial?.maxTokens != null ? String(initial.maxTokens) : "2048",
   });
 
@@ -62,8 +64,21 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
           value={form.systemPrompt}
           onChange={(e) => setForm(f => ({ ...f, systemPrompt: e.target.value }))} />
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        {inp("Temperature", "temperature", "number", "0.7")}
+      <div className="grid grid-cols-3 gap-3">
+        <div>
+          <label className="block text-xs text-white/50 mb-1">Temperature <span className="text-white/25">{form.temperature || "—"}</span></label>
+          <input type="range" min="0" max="2" step="0.05"
+            className="w-full accent-violet-500"
+            value={form.temperature || "0.7"}
+            onChange={(e) => setForm(f => ({ ...f, temperature: e.target.value }))} />
+        </div>
+        <div>
+          <label className="block text-xs text-white/50 mb-1">Top-P <span className="text-white/25">{form.topP || "default"}</span></label>
+          <input type="range" min="0" max="1" step="0.05"
+            className="w-full accent-violet-500"
+            value={form.topP || "1"}
+            onChange={(e) => setForm(f => ({ ...f, topP: e.target.value }))} />
+        </div>
         {inp("Max Tokens", "maxTokens", "number", "2048")}
       </div>
       <div className="flex items-center gap-2">
@@ -84,9 +99,11 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
 
 export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
   const qc = useQueryClient();
+  const [, setLocation] = useLocation();
   const { data: chatbots, isLoading } = useQuery({ queryKey: ["admin2", "chatbots"], queryFn: adminApi.chatbots.list });
   const { data: providers = [] } = useQuery({ queryKey: ["admin2", "providers"], queryFn: adminApi.providers.list });
 
+  const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Chatbot | null | "new">(null);
   const [deleting, setDeleting] = useState<Chatbot | null>(null);
   const [saving, setSaving] = useState(false);
@@ -95,6 +112,13 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
   const [duplicating, setDuplicating] = useState<number | null>(null);
 
   const providerMap = Object.fromEntries(providers.map(p => [p.id, p.label]));
+
+  const filtered = useMemo(() => {
+    if (!chatbots) return [];
+    const q = search.toLowerCase();
+    if (!q) return chatbots;
+    return chatbots.filter(c => c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q) || (c.model ?? "").toLowerCase().includes(q));
+  }, [chatbots, search]);
 
   const handleSave = async (form: FormState) => {
     setSaving(true);
@@ -105,6 +129,7 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
         providerId: form.providerId ? Number(form.providerId) : null,
         isActive: form.isActive,
         temperature: form.temperature ? Number(form.temperature) : null,
+        topP: form.topP ? Number(form.topP) : null,
         maxTokens: form.maxTokens ? Number(form.maxTokens) : null,
       };
       if (editing === "new") { await adminApi.chatbots.create(body); toast.success("Chatbot created"); }
@@ -157,11 +182,19 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
         <Button size="sm" onClick={() => setEditing("new")}><Plus className="w-4 h-4 mr-1" />New Chatbot</Button>
       </div>
 
+      {/* Search */}
+      <div className="relative mb-4">
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
+        <input type="text" placeholder="Filter by name, slug, or model…" value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="w-full bg-white/[0.04] border border-white/10 rounded-lg pl-8 pr-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50" />
+      </div>
+
       <div className="rounded-xl overflow-hidden" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
         {isLoading ? (
           <div className="p-4 space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-14 rounded-lg" />)}</div>
-        ) : !chatbots?.length ? (
-          <p className="text-center text-white/30 text-sm py-12">No chatbots yet.</p>
+        ) : !filtered.length ? (
+          <p className="text-center text-white/30 text-sm py-12">{search ? "No matches." : "No chatbots yet."}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -169,19 +202,24 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
                 <tr className="border-b border-white/[0.06] text-[11px] uppercase tracking-wider text-white/30">
                   <th className="text-left px-4 py-3 font-medium">Name</th>
                   <th className="text-left px-4 py-3 font-medium">Slug</th>
-                  <th className="text-left px-4 py-3 font-medium">Provider</th>
-                  <th className="text-left px-4 py-3 font-medium">Model</th>
+                  <th className="text-left px-4 py-3 font-medium">Provider / Model</th>
+                  <th className="text-left px-4 py-3 font-medium">Temp / Top-P</th>
                   <th className="text-left px-4 py-3 font-medium">Status</th>
                   <th className="text-right px-4 py-3 font-medium">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
-                {chatbots.map((c) => (
+                {filtered.map((c) => (
                   <tr key={c.id} className="hover:bg-white/[0.02]">
                     <td className="px-4 py-3 font-medium text-white/90">{c.name}</td>
                     <td className="px-4 py-3 text-white/40 font-mono text-xs">{c.slug}</td>
-                    <td className="px-4 py-3 text-white/50 text-xs">{c.providerId ? (providerMap[c.providerId] ?? `#${c.providerId}`) : "—"}</td>
-                    <td className="px-4 py-3 text-white/60 text-xs">{c.model || "—"}</td>
+                    <td className="px-4 py-3">
+                      <div className="text-xs text-white/50">{c.providerId ? (providerMap[c.providerId] ?? `#${c.providerId}`) : "—"}</div>
+                      <div className="text-[11px] text-white/30 font-mono">{c.model || "—"}</div>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-white/40 font-mono">
+                      {c.temperature != null ? c.temperature : "—"} / {c.topP != null ? c.topP : "—"}
+                    </td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full ${c.isActive ? "text-green-400 bg-green-500/10" : "text-white/30 bg-white/[0.04]"}`}>
                         <span className={`w-1.5 h-1.5 rounded-full ${c.isActive ? "bg-green-400" : "bg-white/20"}`} />
@@ -190,6 +228,10 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
+                        <button onClick={() => setLocation(`/admin2/test-console?chatbotId=${c.id}`)} title="Test in console"
+                          className="p-1.5 rounded-lg text-white/40 hover:text-green-400 hover:bg-green-500/10 transition-colors">
+                          <TestTube2 className="w-3.5 h-3.5" />
+                        </button>
                         <button onClick={() => handleToggle(c)} disabled={toggling === c.id} title={c.isActive ? "Disable" : "Enable"}
                           className="p-1.5 rounded-lg text-white/40 hover:text-amber-400 hover:bg-amber-500/10 transition-colors disabled:opacity-40">
                           {toggling === c.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}

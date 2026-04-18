@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { adminApi, type AuditLog, type UsageLog, type AdminMe } from "@/lib/admin-api";
+import { adminApi, type AuditLog, type UsageLog, type AdminMe, type Provider, type Chatbot } from "@/lib/admin-api";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function Pagination({ page, hasMore, onPage }: { page: number; hasMore: boolean; onPage: (p: number) => void }) {
@@ -74,7 +74,7 @@ function AuditTable({ logs }: { logs: AuditLog[] }) {
   );
 }
 
-function UsageTable({ logs }: { logs: UsageLog[] }) {
+function UsageTable({ logs, chatbotMap, providerMap }: { logs: UsageLog[]; chatbotMap: Record<number, string>; providerMap: Record<number, string> }) {
   if (!logs.length) return <p className="text-center text-white/30 text-sm py-10">No usage events found.</p>;
   return (
     <div className="overflow-x-auto">
@@ -97,8 +97,12 @@ function UsageTable({ logs }: { logs: UsageLog[] }) {
                   log.status === "success" ? "text-green-400 bg-green-500/10" : "text-red-400 bg-red-500/10"
                 }`}>{log.status}</span>
               </td>
-              <td className="px-4 py-3 text-xs text-white/50">{log.chatbotId != null ? `#${log.chatbotId}` : "—"}</td>
-              <td className="px-4 py-3 text-xs text-white/50">{log.providerId != null ? `#${log.providerId}` : "—"}</td>
+              <td className="px-4 py-3 text-xs text-white/50">
+                {log.chatbotId != null ? (chatbotMap[log.chatbotId] ?? `#${log.chatbotId}`) : "—"}
+              </td>
+              <td className="px-4 py-3 text-xs text-white/50">
+                {log.providerId != null ? (providerMap[log.providerId] ?? `#${log.providerId}`) : "—"}
+              </td>
               <td className="px-4 py-3 text-xs text-white/40">{log.promptTokens != null ? `${(log.promptTokens ?? 0) + (log.completionTokens ?? 0)}` : "—"}</td>
               <td className="px-4 py-3 text-xs text-white/40">{log.latencyMs != null ? `${log.latencyMs}ms` : "—"}</td>
               <td className="px-4 py-3 text-xs text-white/30">{new Date(log.createdAt).toLocaleString()}</td>
@@ -116,6 +120,12 @@ export default function LogsPage({ me: _me }: { me: AdminMe }) {
   const [usagePage, setUsagePage] = useState(1);
   const [auditFilters, setAuditFilters] = useState<Record<string, string>>({});
   const [usageFilters, setUsageFilters] = useState<Record<string, string>>({});
+
+  const { data: providers = [] } = useQuery<Provider[]>({ queryKey: ["admin2", "providers"], queryFn: adminApi.providers.list });
+  const { data: chatbots = [] } = useQuery<Chatbot[]>({ queryKey: ["admin2", "chatbots"], queryFn: adminApi.chatbots.list });
+
+  const providerMap: Record<number, string> = Object.fromEntries(providers.map(p => [p.id, p.label]));
+  const chatbotMap: Record<number, string> = Object.fromEntries(chatbots.map(c => [c.id, c.name]));
 
   const updateAuditFilter = (k: string, v: string) => {
     setAuditFilters(f => ({ ...f, [k]: v }));
@@ -143,6 +153,8 @@ export default function LogsPage({ me: _me }: { me: AdminMe }) {
     queryFn: () => adminApi.logs.usage({
       page: usagePage,
       status: usageFilters.status || undefined,
+      chatbotId: usageFilters.chatbotId ? Number(usageFilters.chatbotId) : undefined,
+      providerId: usageFilters.providerId ? Number(usageFilters.providerId) : undefined,
       from: usageFilters.from || undefined,
       to: usageFilters.to || undefined,
     }),
@@ -201,11 +213,27 @@ export default function LogsPage({ me: _me }: { me: AdminMe }) {
                   <option value="error">Error</option>
                 </select>
               </div>
+              <div className="flex items-center gap-2">
+                <label className="text-xs text-white/40">Chatbot</label>
+                <select value={usageFilters.chatbotId ?? ""} onChange={(e) => updateUsageFilter("chatbotId", e.target.value)}
+                  className="bg-white/[0.04] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-violet-500/50">
+                  <option value="">All</option>
+                  {chatbots.map(c => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+                </select>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="text-xs text-white/40">Provider</label>
+                <select value={usageFilters.providerId ?? ""} onChange={(e) => updateUsageFilter("providerId", e.target.value)}
+                  className="bg-white/[0.04] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-violet-500/50">
+                  <option value="">All</option>
+                  {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
+                </select>
+              </div>
             </div>
             {usageQuery.isLoading ? (
               <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-10 rounded-lg" />)}</div>
             ) : (
-              <UsageTable logs={usageQuery.data?.data ?? []} />
+              <UsageTable logs={usageQuery.data?.data ?? []} chatbotMap={chatbotMap} providerMap={providerMap} />
             )}
             <Pagination page={usagePage} hasMore={(usageQuery.data?.data.length ?? 0) >= 25} onPage={setUsagePage} />
           </>

@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Cpu, Bot, ClipboardList, Activity, Loader2 } from "lucide-react";
+import { Cpu, Bot, ClipboardList, Activity, MessageSquare } from "lucide-react";
 import { adminApi } from "@/lib/admin-api";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AdminMe } from "@/lib/admin-api";
@@ -23,24 +23,40 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
   const chatbots = useQuery({ queryKey: ["admin2", "chatbots"], queryFn: adminApi.chatbots.list });
   const logs = useQuery({ queryKey: ["admin2", "logs", "audit"], queryFn: () => adminApi.logs.audit({ page: 1 }) });
 
+  const today = new Date().toISOString().slice(0, 10);
+  const usageToday = useQuery({
+    queryKey: ["admin2", "logs", "usage-today"],
+    queryFn: () => adminApi.logs.usage({ page: 1, from: today }),
+  });
+
   const loading = providers.isLoading || chatbots.isLoading;
 
   return (
     <div className="p-6 max-w-4xl mx-auto">
       <div className="mb-6">
         <h1 className="text-xl font-semibold text-white">Dashboard</h1>
-        <p className="text-sm text-white/40 mt-0.5">Signed in as <span className="text-white/60">{me.role}</span></p>
+        <p className="text-sm text-white/40 mt-0.5">
+          Signed in as <span className="text-white/70">{me.email}</span>{" "}
+          <span className="text-white/25">·</span>{" "}
+          <span className="text-violet-400/80 text-xs">{me.role}</span>
+        </p>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-8">
         {loading ? (
-          Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)
+          Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)
         ) : (
           <>
             <StatCard icon={Cpu} label="Providers" value={providers.data?.length ?? 0} color="bg-violet-500/20 text-violet-400" />
             <StatCard icon={Activity} label="Active Providers" value={providers.data?.filter(p => p.isActive).length ?? 0} color="bg-green-500/20 text-green-400" />
             <StatCard icon={Bot} label="Chatbots" value={chatbots.data?.length ?? 0} color="bg-blue-500/20 text-blue-400" />
             <StatCard icon={Bot} label="Active Chatbots" value={chatbots.data?.filter(c => c.isActive).length ?? 0} color="bg-cyan-500/20 text-cyan-400" />
+            <StatCard
+              icon={MessageSquare}
+              label="Messages Today"
+              value={usageToday.isLoading ? "…" : (usageToday.data?.data.length ?? 0)}
+              color="bg-pink-500/20 text-pink-400"
+            />
           </>
         )}
       </div>
@@ -74,9 +90,6 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
           </div>
         )}
       </div>
-
-      {/* Hide unused me param warning */}
-      {false && me}
     </div>
   );
 }

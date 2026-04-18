@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { Loader2, ShieldAlert } from "lucide-react";
-import { adminApi, type AdminMe } from "@/lib/admin-api";
+import type { AdminMe } from "@/lib/admin-api";
 
 interface Props {
   children: (me: AdminMe) => React.ReactNode;
@@ -10,15 +10,25 @@ interface Props {
 export function AdminGuard({ children }: Props) {
   const [, setLocation] = useLocation();
   const [me, setMe] = useState<AdminMe | null>(null);
-  const [status, setStatus] = useState<"loading" | "ok" | "forbidden">("loading");
+  const [status, setStatus] = useState<"loading" | "ok" | "unauthenticated" | "forbidden">("loading");
 
   useEffect(() => {
-    adminApi.me()
-      .then((data) => { setMe(data); setStatus("ok"); })
-      .catch(() => setStatus("forbidden"));
+    fetch("/api/admin2/me", { credentials: "same-origin" })
+      .then(async (res) => {
+        if (res.status === 401) { setStatus("unauthenticated"); return; }
+        if (!res.ok) { setStatus("forbidden"); return; }
+        const data: AdminMe = await res.json();
+        setMe(data);
+        setStatus("ok");
+      })
+      .catch(() => setStatus("unauthenticated"));
   }, []);
 
-  if (status === "loading") {
+  useEffect(() => {
+    if (status === "unauthenticated") setLocation("/login");
+  }, [status, setLocation]);
+
+  if (status === "loading" || status === "unauthenticated") {
     return (
       <div className="flex h-dvh w-full items-center justify-center" style={{ background: "hsl(240 15% 5%)" }}>
         <Loader2 className="w-6 h-6 animate-spin text-white/40" />
