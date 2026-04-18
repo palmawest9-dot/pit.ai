@@ -85,7 +85,13 @@ router.get("/usage", requireAdmin("viewer"), async (req, res) => {
     .limit(pageSize)
     .offset(offset);
 
-  res.json({ page, pageSize, data: rows });
+  const mapped = rows.map(r => ({
+    ...r,
+    promptTokens:     r.inputTokens,
+    completionTokens: r.outputTokens,
+  }));
+
+  res.json({ page, pageSize, data: mapped });
 });
 
 export default router;

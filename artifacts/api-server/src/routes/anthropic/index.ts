@@ -1,12 +1,13 @@
 import { Router, type IRouter } from "express";
 import multer from "multer";
 import { db } from "@workspace/db";
-import { conversations, messages, settings, chatbotsConfig, DEFAULT_CHATBOT_SLUG, DEFAULT_MODEL } from "@workspace/db";
+import { conversations, messages, settings, chatbotsConfig, aiProviders, DEFAULT_CHATBOT_SLUG, DEFAULT_MODEL } from "@workspace/db";
 import OpenAI from "openai";
 import type Anthropic from "@anthropic-ai/sdk";
 import { anthropic as anthropicClientFromPkg } from "@workspace/integrations-anthropic-ai";
 import { openai as openaiReplitClientFromPkg } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClientFromPkg } from "@workspace/integrations-gemini-ai";
+import { decryptKey } from "../../lib/crypto.js";
 import {
   CreateAnthropicConversationBody,
   GetAnthropicConversationParams,
@@ -348,9 +349,11 @@ router.post(
       .where(eq(messages.conversationId, id))
       .orderBy(asc(messages.createdAt));
 
-    // Resolve system prompt and active model from chatbot config (if linked), falling back to user settings
+    // Resolve system prompt, active model, and provider from chatbot config (if linked)
     let systemPrompt = "";
     let activeModel = conversation.model;
+    let activeProvider: typeof aiProviders.$inferSelect | null = null;
+    let fallbackProvider: typeof aiProviders.$inferSelect | null = null;
 
     if (conversation.chatbotSlug) {
       const [chatbot] = await db
@@ -360,6 +363,17 @@ router.post(
       if (chatbot?.isActive) {
         systemPrompt = chatbot.systemPrompt.trim();
         if (chatbot.model) activeModel = chatbot.model;
+
+        // Fetch primary provider for universal adapter
+        if (chatbot.providerId) {
+          const [prov] = await db.select().from(aiProviders).where(eq(aiProviders.id, chatbot.providerId));
+          if (prov?.isActive && prov.apiKeyEncrypted) activeProvider = prov;
+        }
+        // Fetch fallback provider
+        if (chatbot.fallbackProviderId) {
+          const [prov] = await db.select().from(aiProviders).where(eq(aiProviders.id, chatbot.fallbackProviderId));
+          if (prov?.isActive && prov.apiKeyEncrypted) fallbackProvider = prov;
+        }
       }
     }
 
@@ -377,9 +391,54 @@ router.post(
     const onClientClose = () => clientClosed.abort();
     req.on("close", onClientClose);
 
+    // Build OpenAI-compatible message array (used by universal adapter and OpenRouter fallback)
+    const buildOaiMessages = () => {
+      const historyMessages = allMessages.slice(0, -1).map((m) => ({
+        role: m.role as "user" | "assistant",
+        content: m.content,
+      }));
+      const currentContent = buildOpenRouterContent(userContent, imageBuffer, imageMime);
+      return [
+        ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
+        ...historyMessages,
+        { role: "user" as const, content: currentContent as OpenAI.ChatCompletionContentPart[] | string },
+      ];
+    };
+
+    // Stream from any OpenAI-compatible provider using its stored base URL and decrypted key
+    const streamFromProvider = async (provider: typeof aiProviders.$inferSelect) => {
+      const apiKey = decryptKey(provider.apiKeyEncrypted!);
+      const client = new OpenAI({ baseURL: provider.baseUrl, apiKey });
+      const oaiMessages = buildOaiMessages();
+      const stream = await client.chat.completions.create(
+        { model: activeModel, max_tokens: 8192, messages: oaiMessages, stream: true },
+        { signal: clientClosed.signal },
+      );
+      for await (const chunk of stream) {
+        const content = chunk.choices[0]?.delta?.content;
+        if (content) {
+          fullResponse += content;
+          res.write(`data: ${JSON.stringify({ content })}\n\n`);
+        }
+      }
+    };
+
     try {
-      if (CLAUDE_MODELS.has(activeModel)) {
-        // ── Claude via Replit Anthropic integration (supports vision) ──
+      if (activeProvider) {
+        // ── Universal OpenAI-compatible adapter (provider resolved from DB) ──
+        try {
+          await streamFromProvider(activeProvider);
+        } catch (primaryErr) {
+          if (fallbackProvider && !clientClosed.signal.aborted) {
+            console.warn(`[chat] Primary provider "${activeProvider.label}" failed, retrying with fallback "${fallbackProvider.label}"...`);
+            fullResponse = "";
+            await streamFromProvider(fallbackProvider);
+          } else {
+            throw primaryErr;
+          }
+        }
+      } else if (CLAUDE_MODELS.has(activeModel)) {
+        // ── Legacy: Claude via Replit Anthropic integration (no provider in DB) ──
         const history = buildClaudeHistory(allMessages.slice(0, -1));
         const currentContent = buildAnthropicContent(userContent, imageBuffer, imageMime);
         const claudeMessages: Anthropic.MessageParam[] = [
@@ -402,26 +461,11 @@ router.post(
           }
         }
       } else if (activeModel.startsWith(OPENAI_PREFIX) && !OPENROUTER_FREE_MODELS.has(activeModel)) {
-        // ── GPT-4o (and future non-free OpenAI models) via Replit OpenAI integration ──
-        const historyMessages = allMessages.slice(0, -1).map((m) => ({
-          role: m.role as "user" | "assistant",
-          content: m.content,
-        }));
-        const currentContent = buildOpenRouterContent(userContent, imageBuffer, imageMime);
-        const openaiMessages = [
-          ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
-          ...historyMessages,
-          { role: "user" as const, content: currentContent as OpenAI.ChatCompletionContentPart[] | string },
-        ];
-        // Strip the "openai/" namespace prefix for the actual API call
+        // ── Legacy: GPT-4o via Replit OpenAI integration ──
+        const oaiMessages = buildOaiMessages();
         const openaiModel = activeModel.replace("openai/", "");
         const stream = await openaiReplitClient.chat.completions.create(
-          {
-            model: openaiModel,
-            max_completion_tokens: 8192,
-            messages: openaiMessages,
-            stream: true,
-          },
+          { model: openaiModel, max_completion_tokens: 8192, messages: oaiMessages, stream: true },
           { signal: clientClosed.signal },
         );
         for await (const chunk of stream) {
@@ -432,29 +476,22 @@ router.post(
           }
         }
       } else if (activeModel.startsWith(GEMINI_PREFIX)) {
-        // ── Gemini via Replit Gemini integration ──
-        // Strip "google/" prefix for the Gemini API
+        // ── Legacy: Gemini via Replit Gemini integration ──
         const geminiModel = activeModel.replace(GEMINI_PREFIX, "");
-        // Build history (role: "user" | "model")
         const geminiHistory = allMessages.slice(0, -1).map((m) => ({
           role: (m.role === "assistant" ? "model" : "user") as "user" | "model",
           parts: [{ text: m.content }],
         }));
-        // Current user message (with optional image)
         const currentParts: Array<{ text?: string; inlineData?: { mimeType: string; data: string } }> = [];
         if (imageBuffer && imageMime) {
           currentParts.push({ inlineData: { mimeType: imageMime, data: imageBuffer.toString("base64") } });
         }
         if (userContent) currentParts.push({ text: userContent });
         const geminiContents = [...geminiHistory, { role: "user" as const, parts: currentParts }];
-
         const geminiStream = await geminiClient.models.generateContentStream({
           model: geminiModel,
           contents: geminiContents,
-          config: {
-            maxOutputTokens: 8192,
-            ...(systemPrompt ? { systemInstruction: systemPrompt } : {}),
-          },
+          config: { maxOutputTokens: 8192, ...(systemPrompt ? { systemInstruction: systemPrompt } : {}) },
         });
         for await (const chunk of geminiStream) {
           const text = chunk.text;
@@ -464,24 +501,10 @@ router.post(
           }
         }
       } else {
-        // ── Free/other models via OpenRouter (gpt-oss-120b:free, minimax:free) ──
-        const historyMessages = allMessages.slice(0, -1).map((m) => ({
-          role: m.role as "user" | "assistant",
-          content: m.content,
-        }));
-        const currentContent = buildOpenRouterContent(userContent, imageBuffer, imageMime);
-        const openRouterMessages = [
-          ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
-          ...historyMessages,
-          { role: "user" as const, content: currentContent as OpenAI.ChatCompletionContentPart[] | string },
-        ];
+        // ── Legacy: Free/other models via OpenRouter ──
+        const oaiMessages = buildOaiMessages();
         const stream = await openrouter.chat.completions.create(
-          {
-            model: activeModel,
-            max_tokens: 8192,
-            messages: openRouterMessages,
-            stream: true,
-          },
+          { model: activeModel, max_tokens: 8192, messages: oaiMessages, stream: true },
           { signal: clientClosed.signal },
         );
         for await (const chunk of stream) {

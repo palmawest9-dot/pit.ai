@@ -31,8 +31,8 @@ function monthKey(date: Date): string {
 async function computeMonthlyCost(startOfMonth: Date, endOfMonth: Date): Promise<number> {
   const rows = await db
     .select({
-      inputSum:  sum(usageLogs.promptTokens),
-      outputSum: sum(usageLogs.completionTokens),
+      inputSum:  sum(usageLogs.inputTokens),
+      outputSum: sum(usageLogs.outputTokens),
     })
     .from(usageLogs)
     .where(
