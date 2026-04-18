@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
@@ -331,8 +331,12 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
   const [toggling,   setToggling]   = useState<number | null>(null);
 
   type TestStatus = { loading: boolean; ok?: boolean; latencyMs?: number; httpStatus?: number; error?: string };
-  const [testStatus, setTestStatus] = useState<Record<number, TestStatus>>({});
-  const [checkingAll, setCheckingAll] = useState(false);
+  const [testStatus,      setTestStatus]      = useState<Record<number, TestStatus>>({});
+  const [checkingAll,     setCheckingAll]     = useState(false);
+  const [lastChecked,     setLastChecked]     = useState<Record<number, number>>({});
+  const [lastCheckAllAt,  setLastCheckAllAt]  = useState<number | null>(null);
+  const [now,             setNow]             = useState(() => Date.now());
+  const AUTO_REFRESH_MS = 60_000;
 
   const { providers, chatbots, auditLogs, usageRaw, loading, auditLoading } = useDashboardData(dateRange);
 
@@ -456,15 +460,44 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
       setTestStatus(s => ({ ...s, [p.id]: { loading: false, ok: res.ok, latencyMs, httpStatus: res.status, error: res.error } }));
     } catch (e) {
       setTestStatus(s => ({ ...s, [p.id]: { loading: false, ok: false, error: e instanceof Error ? e.message : "Failed" } }));
+    } finally {
+      setLastChecked(lc => ({ ...lc, [p.id]: Date.now() }));
     }
   };
 
   const handleCheckAll = async () => {
     if (providers.length === 0) return;
     setCheckingAll(true);
+    setLastCheckAllAt(Date.now());
     await Promise.all(providers.map(p => handleTest(p)));
     setCheckingAll(false);
   };
+
+  /* ref so the auto-refresh interval always calls the latest handleCheckAll */
+  const handleCheckAllRef = useRef(handleCheckAll);
+  useEffect(() => { handleCheckAllRef.current = handleCheckAll; });
+
+  /* tick every second → updates "X s ago" display */
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  /* track in-flight state via ref so interval callback sees the latest value */
+  const checkingAllRef = useRef(false);
+  useEffect(() => { checkingAllRef.current = checkingAll; }, [checkingAll]);
+
+  /* auto-refresh interval — only fires when page is visible and no cycle is running */
+  useEffect(() => {
+    if (providers.length === 0) return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible" && !checkingAllRef.current) {
+        handleCheckAllRef.current();
+      }
+    }, AUTO_REFRESH_MS);
+    return () => clearInterval(id);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [providers.length]);
 
   const providerOptions = [{ value: "all", label: "All Providers" }, ...providers.map(p => ({ value: String(p.id), label: p.label || p.providerName }))];
   const chatbotOptions  = [{ value: "all", label: "All Chatbots"  }, ...chatbots.map(c => ({ value: String(c.id), label: c.name }))];
@@ -784,16 +817,28 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
         <Panel>
           <PanelHeader action={
             <div className="flex items-center gap-2">
-              {providers.length > 0 && (
-                <button
-                  onClick={handleCheckAll}
-                  disabled={checkingAll}
-                  className="flex items-center gap-1.5 h-7 px-2.5 rounded text-xs font-medium bg-white/[0.05] border border-white/[0.08] text-white/50 hover:text-violet-300 hover:bg-violet-500/10 hover:border-violet-500/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {checkingAll ? <Loader2 className="w-3 h-3 animate-spin" /> : <Radio className="w-3 h-3" />}
-                  Check all
-                </button>
-              )}
+              {providers.length > 0 && (() => {
+                const nextCheckIn = lastCheckAllAt != null
+                  ? Math.max(0, Math.round((AUTO_REFRESH_MS - (now - lastCheckAllAt)) / 1000))
+                  : null;
+                return (
+                  <div className="flex items-center gap-1.5">
+                    {nextCheckIn != null && !checkingAll && (
+                      <span className="text-[10px] text-white/25 tabular-nums">
+                        next in {nextCheckIn}s
+                      </span>
+                    )}
+                    <button
+                      onClick={handleCheckAll}
+                      disabled={checkingAll}
+                      className="flex items-center gap-1.5 h-7 px-2.5 rounded text-xs font-medium bg-white/[0.05] border border-white/[0.08] text-white/50 hover:text-violet-300 hover:bg-violet-500/10 hover:border-violet-500/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      {checkingAll ? <Loader2 className="w-3 h-3 animate-spin" /> : <Radio className="w-3 h-3" />}
+                      Check all
+                    </button>
+                  </div>
+                );
+              })()}
               <Button size="sm" className="h-7 text-xs" onClick={() => setEditing("new")}>
                 <Plus className="w-3.5 h-3.5 mr-1" />Add Provider
               </Button>
@@ -846,6 +891,12 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
                             </TooltipContent>
                           </Tooltip>
                         )
+                      )}
+                      {/* last-checked timestamp */}
+                      {lastChecked[p.id] != null && !ts?.loading && (
+                        <span className="text-[10px] text-white/25 tabular-nums">
+                          {Math.round((now - lastChecked[p.id]) / 1000)}s ago
+                        </span>
                       )}
                     </div>
                     <div className="flex items-center gap-3 mt-1">
