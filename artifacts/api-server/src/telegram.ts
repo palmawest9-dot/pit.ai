@@ -13,6 +13,7 @@ import { initApprovalHandler } from "./agent-approval";
 import { runOpenCodeLoop, stopRun, STOPPED_SENTINEL } from "./services/opencode-executor";
 import { downloadTelegramFile, transcribeAudio, synthesizeSpeech } from "./services/voice-service";
 import { sendEmail, accountApprovedEmail, accountRejectedEmail } from "./lib/email";
+import pdfParse from "pdf-parse";
 
 const CLAUDE_MODELS = new Set(["claude-sonnet-4-6", "claude-haiku-4-5", "claude-opus-4-6"]);
 const OPENROUTER_FREE_MODELS = new Set(["openai/gpt-oss-120b:free", "minimax/minimax-m2.5:free"]);
@@ -1064,9 +1065,23 @@ export function startTelegramBot() {
             `${caption ? caption + "\n\n" : `Please analyse this file: ${fileName}\n\n`}` +
             `File: ${fileName}\n\`\`\`\n${textContent.slice(0, 30000)}\n\`\`\``;
         } else if (isPdf) {
-          promptText =
-            caption ||
-            `A PDF document named "${fileName}" was shared. Unfortunately I cannot extract its text — please paste the relevant content as a message if you need analysis.`;
+          try {
+            const pdfData = await pdfParse(fileBuffer);
+            const extractedText = pdfData.text.trim();
+            if (extractedText.length > 0) {
+              promptText =
+                `${caption ? caption + "\n\n" : `Please analyse this document: ${fileName}\n\n`}` +
+                `Document: ${fileName}\n\`\`\`\n${extractedText.slice(0, 30000)}\n\`\`\``;
+            } else {
+              console.warn(`[Telegram] PDF "${fileName}" yielded no extractable text (likely scanned/image-only)`);
+              const noTextNote = `A PDF document named "${fileName}" was shared, but it appears to contain no extractable text (it may be a scanned image). Please describe what you'd like to do with it.`;
+              promptText = caption ? `${caption}\n\n[Note: ${noTextNote}]` : noTextNote;
+            }
+          } catch (pdfErr) {
+            console.warn(`[Telegram] PDF text extraction failed for "${fileName}":`, pdfErr);
+            const failNote = `A PDF document named "${fileName}" was shared, but text extraction failed. Please paste the relevant content as a message if you need analysis.`;
+            promptText = caption ? `${caption}\n\n[Note: ${failNote}]` : failNote;
+          }
         } else {
           promptText =
             caption ||
