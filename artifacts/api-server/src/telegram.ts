@@ -599,15 +599,24 @@ export function startTelegramBot() {
       let reply: string;
 
       if (CLAUDE_MODELS.has(conv.model)) {
-        reply = await runOpenCodeLoop({
-          convId: conv.id,
-          model: conv.model,
-          systemPrompt,
-          bot,
-          chatId,
-          userText: text,
-          maxTokens: chatbotMaxTokens,
-        });
+        // Re-send "typing" every 4 s so the indicator stays alive throughout
+        // long multi-tool agent loops (Telegram drops it after ~5 s otherwise).
+        const typingInterval = setInterval(() => {
+          ctx.replyWithChatAction("typing").catch(() => {});
+        }, 4000);
+        try {
+          reply = await runOpenCodeLoop({
+            convId: conv.id,
+            model: conv.model,
+            systemPrompt,
+            bot,
+            chatId,
+            userText: text,
+            maxTokens: chatbotMaxTokens,
+          });
+        } finally {
+          clearInterval(typingInterval);
+        }
       } else {
         reply = await simpleChat(conv.id, conv.model, systemPrompt, chatbotMaxTokens);
       }
@@ -705,15 +714,24 @@ export function startTelegramBot() {
 
       let reply: string;
       if (CLAUDE_MODELS.has(conv.model)) {
-        reply = await runOpenCodeLoop({
-          convId: conv.id,
-          model: conv.model,
-          systemPrompt,
-          bot,
-          chatId,
-          userText: transcription,
-          maxTokens: chatbotMaxTokens,
-        });
+        // Re-send "typing" every 4 s so the indicator stays alive throughout
+        // long multi-tool agent loops (Telegram drops it after ~5 s otherwise).
+        const typingInterval = setInterval(() => {
+          ctx.replyWithChatAction("typing").catch(() => {});
+        }, 4000);
+        try {
+          reply = await runOpenCodeLoop({
+            convId: conv.id,
+            model: conv.model,
+            systemPrompt,
+            bot,
+            chatId,
+            userText: transcription,
+            maxTokens: chatbotMaxTokens,
+          });
+        } finally {
+          clearInterval(typingInterval);
+        }
       } else {
         reply = await simpleChat(conv.id, conv.model, systemPrompt, chatbotMaxTokens);
       }
