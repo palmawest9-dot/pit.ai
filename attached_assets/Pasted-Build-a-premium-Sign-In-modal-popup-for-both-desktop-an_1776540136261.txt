@@ -1,0 +1,81 @@
+Build a premium Sign In modal popup for both desktop and mobile.
+
+Goal:
+Create a beautiful, modern, high-end sign-in popup that feels like a premium AI SaaS product. It must work extremely well on mobile and desktop, with smooth animation, strong usability, and a clean dark futuristic design.
+
+Design style:
+- Dark theme
+- Purple / violet accent glow
+- Soft glassmorphism feel
+- Rounded corners
+- Elegant shadows
+- Clean and minimal
+- Premium, modern, trustworthy
+
+Animation:
+- Background overlay fades in smoothly
+- Slight backdrop blur
+- Modal appears with soft fade + scale + slight upward motion
+- Keep animation subtle and premium
+- No bounce
+- No exaggerated movement
+- Fast and smooth
+
+Desktop behavior:
+- Centered modal
+- Compact, polished card
+- Strong focus on readability
+- Nice spacing and hierarchy
+
+Mobile behavior:
+- Must be fully responsive
+- On small screens, modal should feel natural and not cramped
+- Use near-full-width layout with safe side padding
+- Keep inputs and button large enough for thumbs
+- Ensure keyboard opening does not break layout
+- Avoid content being cut off
+- Modal should stay vertically usable on short screens
+- Make close button easy to tap
+- Ensure text remains readable on small devices
+- Support touch-friendly spacing
+- If needed, use a bottom-sheet style on very small screens while keeping premium look
+
+Layout:
+- Brand/logo area at top
+- Title: "Sign in"
+- Subtitle: "Access your account to continue"
+- Email field
+- Password field
+- Sign in button
+- Optional forgot password link
+- Divider with "or"
+- Optional Google sign-in button
+- Bottom text: "Don’t have an account? Sign up"
+
+UX requirements:
+- Click outside closes modal on desktop
+- Tap outside closes modal on mobile if appropriate
+- ESC closes modal on desktop
+- Inputs need glowing focus states
+- Show loading state on submit
+- Show elegant error state
+- Smooth transitions between states
+- Accessible labels
+- High contrast text
+- Large tap targets on mobile
+
+Visual details:
+- Soft purple gradients
+- Subtle border glow
+- Premium shadows
+- Slight ambient glow around modal
+- Keep it uncluttered
+- Feel expensive and polished
+
+Important:
+- Do not build a basic login box
+- Make it look production-ready
+- Prioritize mobile responsiveness equally with desktop
+- The popup must feel premium on phones, not just shrunk desktop UI
+
+Return a fully polished responsive sign-in popup design and implementation.
