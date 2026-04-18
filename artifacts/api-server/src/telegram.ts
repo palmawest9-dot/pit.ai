@@ -806,15 +806,24 @@ export function startTelegramBot() {
         // ── Claude: route through the agent loop so PC tools are available ──
         // The user message (with imageData) is already persisted above, so
         // runOpenCodeLoop will load it as part of the full conversation history.
-        reply = await runOpenCodeLoop({
-          convId: conv.id,
-          model: conv.model,
-          systemPrompt,
-          bot,
-          chatId,
-          userText: caption,
-          maxTokens: chatbotMaxTokens,
-        });
+        // Re-send "typing" every 4 s so the indicator stays alive throughout
+        // long multi-tool agent loops (Telegram drops it after ~5 s otherwise).
+        const typingInterval = setInterval(() => {
+          ctx.replyWithChatAction("typing").catch(() => {});
+        }, 4000);
+        try {
+          reply = await runOpenCodeLoop({
+            convId: conv.id,
+            model: conv.model,
+            systemPrompt,
+            bot,
+            chatId,
+            userText: caption,
+            maxTokens: chatbotMaxTokens,
+          });
+        } finally {
+          clearInterval(typingInterval);
+        }
       } else {
         // ── Non-Claude models: use OpenRouter vision (data URI) ──
         const openrouterClient = new OpenAI({
