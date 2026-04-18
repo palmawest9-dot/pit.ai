@@ -1,0 +1,246 @@
+You are working inside my existing Replit project for openclawbd.com.
+
+First inspect the current codebase and identify the existing stack, routing, database usage, deployment style, and where my AI chatbot backend logic lives. Do NOT rebuild the whole site from scratch unless absolutely necessary. Reuse the current architecture where possible and preserve all existing public website behavior.
+
+I need a secure production-ready admin panel for managing my AI chatbot platform.
+
+Main goal:
+Build a protected /admin dashboard where I can manage:
+1. AI provider API keys
+2. Chatbot settings
+3. Model/provider mapping
+4. Prompt/system instructions
+5. Widget settings and allowed domains
+6. Admin/staff users and roles
+7. Usage logs, error logs, and audit logs
+8. Global app settings
+
+Use these product requirements:
+
+AUTH
+- This app should feature Clerk Auth.
+- Only whitelisted admin emails can access /admin.
+- Add role-based access control with roles:
+  - superadmin
+  - editor
+  - viewer
+- Enforce server-side route protection for every admin page and admin API endpoint.
+- Add login/logout flow and unauthorized access handling.
+
+SECURITY
+- Never store raw API keys in frontend code, localStorage, sessionStorage, HTML, logs, or client-visible responses.
+- Store only root secrets in environment variables / Replit Secrets:
+  - DATABASE_URL
+  - SESSION_SECRET
+  - APP_ENCRYPTION_KEY
+  - ADMIN_EMAIL
+- Store provider API keys in the database encrypted at rest using APP_ENCRYPTION_KEY.
+- Mask API keys in the UI and only show something like **** **** **** 1234.
+- After a key is saved, never send the full raw key back to the browser again.
+- Add audit logs for login, logout, create, update, delete, enable, disable, and key rotation actions.
+- Add rate limiting for login and admin mutation routes.
+- Validate all inputs server-side.
+- Add CSRF protection where relevant.
+
+DATABASE
+- Add a PostgreSQL database if not already connected.
+- Use Prisma or Drizzle ORM, whichever fits the current stack best.
+- Create migrations and a seed script.
+- Create these tables (adjust names if needed to fit current conventions):
+
+1) admin_users
+- id
+- auth_user_id
+- email
+- full_name
+- role
+- is_active
+- last_login_at
+- created_at
+- updated_at
+
+2) ai_providers
+- id
+- provider_name
+- label
+- base_url
+- api_key_encrypted
+- default_model
+- is_active
+- notes
+- created_at
+- updated_at
+
+3) chatbots
+- id
+- name
+- slug
+- provider_id
+- fallback_provider_id
+- model
+- system_prompt
+- welcome_message
+- temperature
+- top_p
+- max_tokens
+- allowed_domains_json
+- widget_theme_json
+- webhook_url
+- is_active
+- created_at
+- updated_at
+
+4) app_settings
+- id
+- setting_key
+- setting_value_json
+- updated_at
+
+5) usage_logs
+- id
+- chatbot_id
+- provider_id
+- request_count
+- input_tokens
+- output_tokens
+- estimated_cost
+- status
+- error_message
+- created_at
+
+6) audit_logs
+- id
+- admin_user_id
+- action
+- entity_type
+- entity_id
+- metadata_json
+- ip_address
+- user_agent
+- created_at
+
+ADMIN PAGES
+Create these routes:
+- /admin/login
+- /admin/dashboard
+- /admin/providers
+- /admin/providers/new
+- /admin/providers/[id]
+- /admin/chatbots
+- /admin/chatbots/new
+- /admin/chatbots/[id]
+- /admin/settings
+- /admin/admin-users
+- /admin/logs
+- /admin/test-console
+
+UI REQUIREMENTS
+- Clean professional responsive dashboard
+- Sidebar navigation
+- Searchable tables
+- Pagination
+- Filtering
+- Form validation
+- Success/error toast notifications
+- Confirm modal for destructive actions
+- Loading states and empty states
+- Reuse current site design system if possible
+- Support dark mode only if it matches the current project
+
+FEATURE DETAILS
+
+A) Providers page
+- CRUD for providers such as OpenAI, Anthropic, Google, Groq, OpenRouter, and custom providers
+- Fields:
+  - provider label
+  - provider name
+  - base URL
+  - API key
+  - default model
+  - active/inactive
+  - notes
+- Add “test connection” button that runs a server-side test request
+- Add rotate key action
+- Add enable/disable toggle
+
+B) Chatbots page
+- CRUD for each chatbot
+- Fields:
+  - bot name
+  - slug
+  - primary provider
+  - fallback provider
+  - model
+  - system prompt
+  - welcome message
+  - temperature
+  - top_p
+  - max_tokens
+  - allowed domains
+  - widget branding/theme config
+  - webhook URL
+  - active/inactive
+- Add preview/test button
+- Add duplicate chatbot action
+
+C) Settings page
+- Global defaults
+- Branding settings
+- Logging level
+- Feature flags
+- Any chatbot backend settings that should be globally configurable
+
+D) Admin users page
+- List admin users
+- Add/remove admin access
+- Change role
+- Activate/deactivate account
+- Only superadmin can manage users
+
+E) Logs page
+- Show audit logs
+- Show recent API/provider errors
+- Show usage summaries
+- Filters by date, chatbot, provider, status
+
+F) Test console page
+- Allow me to choose a chatbot or provider
+- Enter a sample prompt
+- Run a server-side test request
+- Show response, latency, and any error
+- Never expose hidden secrets in the result
+
+API / BACKEND REQUIREMENTS
+- Build protected server endpoints for all admin actions
+- Use schema validation (Zod if available in stack)
+- Keep all sensitive logic server-side
+- Add helper functions/services for:
+  - encrypting and decrypting provider keys
+  - role authorization
+  - audit logging
+  - provider connectivity testing
+  - chatbot config loading
+- Make the code modular and maintainable
+
+INITIALIZATION
+- Seed the first superadmin from ADMIN_EMAIL
+- If the current auth stack already exists, integrate with it carefully instead of replacing everything
+- Preserve all current public site routes and chatbot frontend behavior
+
+DELIVERABLES
+At the end, give me:
+1. A summary of the current architecture you detected
+2. The files you changed
+3. The routes you added
+4. The environment variables I must set in Replit
+5. How to create/access the first admin user
+6. How to use the admin panel
+7. Any migration or deployment steps
+8. Any security notes I should review before going live
+
+IMPORTANT CONSTRAINTS
+- Prefer incremental changes over a rewrite
+- Do not break the existing site
+- Do not use mock data in the final implementation
+- Do not expose secrets anywhere
+- Use production-ready code and database migrations
