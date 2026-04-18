@@ -3,7 +3,7 @@ import multer from "multer";
 import { db } from "@workspace/db";
 import { conversations, messages, settings, chatbotsConfig, aiProviders, DEFAULT_CHATBOT_SLUG, DEFAULT_MODEL } from "@workspace/db";
 import OpenAI from "openai";
-import type Anthropic from "@anthropic-ai/sdk";
+import Anthropic from "@anthropic-ai/sdk";
 import { anthropic as anthropicClientFromPkg } from "@workspace/integrations-anthropic-ai";
 import { openai as openaiReplitClientFromPkg } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClientFromPkg } from "@workspace/integrations-gemini-ai";
@@ -423,29 +423,42 @@ router.post(
       }
     };
 
+    // Helper: is this provider native Anthropic format (not OAI-compatible)?
+    const isAnthropicNative = (p: typeof aiProviders.$inferSelect | null) =>
+      p?.providerName === "anthropic";
+
+    // Find OAI-compatible provider/fallback (excludes native Anthropic)
+    const oaiProvider  = activeProvider  && !isAnthropicNative(activeProvider)  ? activeProvider  : null;
+    const oaiFallback  = fallbackProvider && !isAnthropicNative(fallbackProvider) ? fallbackProvider : null;
+
     try {
-      if (activeProvider) {
-        // ── Universal OpenAI-compatible adapter (provider resolved from DB) ──
+      if (oaiProvider) {
+        // ── Universal OpenAI-compatible adapter (non-Anthropic providers) ──
         try {
-          await streamFromProvider(activeProvider);
+          await streamFromProvider(oaiProvider);
         } catch (primaryErr) {
-          if (fallbackProvider && !clientClosed.signal.aborted) {
-            console.warn(`[chat] Primary provider "${activeProvider.label}" failed, retrying with fallback "${fallbackProvider.label}"...`);
+          if (oaiFallback && !clientClosed.signal.aborted) {
+            console.warn(`[chat] Primary provider "${oaiProvider.label}" failed, retrying with fallback "${oaiFallback.label}"...`);
             fullResponse = "";
-            await streamFromProvider(fallbackProvider);
+            await streamFromProvider(oaiFallback);
           } else {
             throw primaryErr;
           }
         }
-      } else if (CLAUDE_MODELS.has(activeModel)) {
-        // ── Legacy: Claude via Replit Anthropic integration (no provider in DB) ──
+      } else if (CLAUDE_MODELS.has(activeModel) || isAnthropicNative(activeProvider)) {
+        // ── Claude via Anthropic SDK — supports both legacy (no provider) and DB-configured Anthropic providers ──
+        const anthropicApiKey  = activeProvider?.apiKeyEncrypted ? decryptKey(activeProvider.apiKeyEncrypted) : undefined;
+        const anthropicBaseUrl = activeProvider?.baseUrl ?? undefined;
+        const claudeClient     = anthropicApiKey
+          ? new Anthropic({ baseURL: anthropicBaseUrl, apiKey: anthropicApiKey })
+          : anthropicClient;
         const history = buildClaudeHistory(allMessages.slice(0, -1));
         const currentContent = buildAnthropicContent(userContent, imageBuffer, imageMime);
         const claudeMessages: Anthropic.MessageParam[] = [
           ...history,
           { role: "user", content: currentContent },
         ];
-        const stream = anthropicClient.messages.stream(
+        const stream = claudeClient.messages.stream(
           {
             model: activeModel,
             max_tokens: 8192,
