@@ -137,15 +137,17 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
       signal: controller.signal,
     });
     clearTimeout(timeout);
+    // Any HTTP response means the server is reachable — only network failures are "unreachable"
+    const reachable = true;
     await logAudit({
       adminUserId: req.adminUserId ?? null,
       action: "test_connection",
       entityType: "ai_provider",
       entityId: row.id,
-      metadata: { status: response.status, ok: response.ok },
+      metadata: { status: response.status, ok: reachable },
       req,
     });
-    res.json({ ok: response.ok, status: response.status, url: testUrl });
+    res.json({ ok: reachable, status: response.status, url: testUrl });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Connection failed";
     await logAudit({
