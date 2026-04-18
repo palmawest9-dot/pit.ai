@@ -26,3 +26,12 @@ elif [ -n "${NEON_DATABASE_URL:-}" ]; then
 else
   echo "[post-merge] NEON_DATABASE_URL not set — skipping prod schema push."
 fi
+
+# Seed AI providers, then the default chatbot.
+# Both are non-fatal: they skip gracefully if env vars (API keys, encryption
+# key) are not yet configured. Providers must be seeded before the chatbot.
+echo "[post-merge] Seeding AI providers..."
+pnpm --filter @workspace/scripts seed-providers 2>&1 || echo "[post-merge] Provider seed skipped (API keys or encryption key may not be set)."
+
+echo "[post-merge] Seeding default chatbot..."
+pnpm --filter @workspace/scripts seed-chatbot 2>&1 || echo "[post-merge] Chatbot seed skipped."

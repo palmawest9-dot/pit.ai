@@ -6,6 +6,7 @@
   "scripts": {
     "hello": "tsx ./src/hello.ts",
     "seed-providers": "tsx ./src/seed-providers.ts",
+    "seed-chatbot": "tsx ./src/seed-chatbot.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
