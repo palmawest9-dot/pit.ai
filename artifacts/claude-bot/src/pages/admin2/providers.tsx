@@ -2,146 +2,20 @@ import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, RotateCcw, Power, TestTube2, Loader2, Eye, EyeOff, Check, X, Search } from "lucide-react";
+import { Plus, Pencil, Trash2, RotateCcw, Power, TestTube2, Loader2, Check, X, Search } from "lucide-react";
 import { adminApi, type Provider, type AdminMe } from "@/lib/admin-api";
 import { ConfirmDialog } from "@/components/admin2/ConfirmDialog";
 import { StatusBadge } from "@/components/admin2/StatusBadge";
 import { MaskedKey } from "@/components/admin2/MaskedKey";
 import { Pagination } from "@/components/admin2/Pagination";
+import { ProviderFormFields, RotateKeyDialog, type FormState } from "@/components/admin2/ProviderForm";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogContent, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 
 const PAGE_SIZE = 10;
-
-type FormState = {
-  providerName: string; label: string; baseUrl: string;
-  defaultModel: string; isActive: boolean; notes: string; apiKey: string;
-};
-
-const EMPTY_FORM: FormState = {
-  providerName: "", label: "", baseUrl: "", defaultModel: "", isActive: true, notes: "", apiKey: "",
-};
-
-function ProviderForm({ initial, onSave, onCancel, saving }: {
-  initial?: Provider; onSave: (data: FormState) => void; onCancel: () => void; saving: boolean;
-}) {
-  const [form, setForm] = useState<FormState>(initial ? {
-    providerName: initial.providerName, label: initial.label, baseUrl: initial.baseUrl,
-    defaultModel: initial.defaultModel, isActive: initial.isActive, notes: initial.notes, apiKey: "",
-  } : EMPTY_FORM);
-  const [showKey, setShowKey] = useState(false);
-
-  const field = (label: string, key: keyof FormState, type = "text", placeholder = "") => (
-    <div>
-      <label className="block text-xs text-white/50 mb-1">{label}</label>
-      {key === "notes" ? (
-        <textarea
-          className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50 resize-none"
-          rows={2} placeholder={placeholder}
-          value={String(form[key])}
-          onChange={(e) => setForm(f => ({ ...f, [key]: e.target.value }))}
-        />
-      ) : key === "apiKey" ? (
-        <div className="relative">
-          <input
-            type={showKey ? "text" : "password"}
-            className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 pr-9 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50 font-mono"
-            placeholder={initial ? "Leave blank to keep current key" : placeholder}
-            value={String(form[key])}
-            onChange={(e) => setForm(f => ({ ...f, [key]: e.target.value }))}
-          />
-          <button type="button" onClick={() => setShowKey(v => !v)}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/30 hover:text-white/60">
-            {showKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-          </button>
-        </div>
-      ) : (
-        <input
-          type={type} placeholder={placeholder}
-          className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50"
-          value={String(form[key])}
-          onChange={(e) => setForm(f => ({ ...f, [key]: e.target.value }))}
-        />
-      )}
-    </div>
-  );
-
-  return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
-        {field("Provider Name", "providerName", "text", "openai")}
-        {field("Label", "label", "text", "OpenAI")}
-      </div>
-      {field("Base URL", "baseUrl", "url", "https://api.openai.com/v1")}
-      {field("Default Model", "defaultModel", "text", "gpt-4o-mini")}
-      {field("API Key", "apiKey")}
-      {field("Notes", "notes", "text", "Optional notes...")}
-      <div className="flex items-center gap-2">
-        <input type="checkbox" id="isActive" checked={form.isActive}
-          onChange={(e) => setForm(f => ({ ...f, isActive: e.target.checked }))} className="accent-violet-500" />
-        <label htmlFor="isActive" className="text-xs text-white/60">Active</label>
-      </div>
-      <DialogFooter>
-        <Button variant="outline" size="sm" onClick={onCancel} disabled={saving}
-          className="border-white/20 text-white/70">Cancel</Button>
-        <Button size="sm" onClick={() => onSave(form)} disabled={saving}>
-          {saving && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}
-          {initial ? "Save changes" : "Create"}
-        </Button>
-      </DialogFooter>
-    </div>
-  );
-}
-
-function RotateKeyDialog({ provider, onClose }: { provider: Provider; onClose: () => void }) {
-  const [newKey, setNewKey] = useState("");
-  const [saving, setSaving] = useState(false);
-  const qc = useQueryClient();
-
-  const handleRotate = async () => {
-    if (!newKey.trim()) { toast.error("New API key is required"); return; }
-    setSaving(true);
-    try {
-      await adminApi.providers.rotate(provider.id, newKey);
-      await qc.invalidateQueries({ queryKey: ["admin2", "providers"] });
-      toast.success("API key rotated");
-      onClose();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to rotate key");
-    } finally { setSaving(false); }
-  };
-
-  return (
-    <Dialog open onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="max-w-sm bg-[hsl(240_15%_8%)] border-white/[0.12] text-white">
-        <DialogHeader>
-          <DialogTitle className="text-white">Rotate API Key</DialogTitle>
-        </DialogHeader>
-        <div className="space-y-3 mt-1">
-          <p className="text-xs text-white/50">Enter the new API key for <strong>{provider.label}</strong>.</p>
-          <input
-            type="password"
-            className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50 font-mono"
-            placeholder="sk-..."
-            value={newKey}
-            onChange={(e) => setNewKey(e.target.value)}
-          />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" size="sm" onClick={onClose} disabled={saving}
-            className="border-white/20 text-white/70">Cancel</Button>
-          <Button size="sm" onClick={handleRotate} disabled={saving}>
-            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}
-            Rotate
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 interface ProvidersPageProps { me: AdminMe; initialEditing?: "new" | string; }
 
@@ -342,7 +216,7 @@ export default function ProvidersPage({ me: _me, initialEditing }: ProvidersPage
             <DialogTitle className="text-white">{editing === "new" ? "New Provider" : "Edit Provider"}</DialogTitle>
           </DialogHeader>
           {editing && (
-            <ProviderForm
+            <ProviderFormFields
               initial={editing === "new" ? undefined : editing}
               onSave={handleSave}
               onCancel={closeEditing}
