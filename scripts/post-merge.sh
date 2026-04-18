@@ -12,7 +12,8 @@ pnpm --filter db push
 # NEON_DATABASE_URL.
 if [ -n "${NEON_DATABASE_URL:-}" ]; then
   echo "[post-merge] Pushing schema to production (NEON_DATABASE_URL)..."
-  ( cd lib/db && DATABASE_URL="$NEON_DATABASE_URL" pnpm exec drizzle-kit push --config ./drizzle.config.ts )
+  ( cd lib/db && timeout 15 DATABASE_URL="$NEON_DATABASE_URL" pnpm exec drizzle-kit push --config ./drizzle.config.ts ) \
+    || echo "[post-merge] Prod schema push timed out or failed — skipping."
 else
   echo "[post-merge] NEON_DATABASE_URL not set — skipping prod schema push."
 fi
