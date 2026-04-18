@@ -145,8 +145,9 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
       req,
     });
     res.json({ ok: response.ok, status: response.status, url: testUrl });
-  } catch (err: any) {
-    res.json({ ok: false, error: err?.message ?? "Connection failed" });
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Connection failed";
+    res.json({ ok: false, error: msg });
   }
 });
 

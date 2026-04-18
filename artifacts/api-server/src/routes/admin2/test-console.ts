@@ -16,6 +16,21 @@ const TestSchema = z.object({
   message: "Either providerId or chatbotId is required",
 });
 
+interface ChatCompletionResponse {
+  choices?: Array<{ message?: { content?: string } }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+  error?: { message?: string };
+}
+
+function isChatCompletionResponse(v: unknown): v is ChatCompletionResponse {
+  return typeof v === "object" && v !== null;
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return "Request failed";
+}
+
 // POST /api/admin2/test-console
 router.post("/", requireAdmin("editor"), async (req, res) => {
   const parsed = TestSchema.safeParse(req.body);
@@ -76,7 +91,8 @@ router.post("/", requireAdmin("editor"), async (req, res) => {
     });
 
     const latencyMs = Date.now() - startMs;
-    const data = await response.json() as any;
+    const raw: unknown = await response.json();
+    const data: ChatCompletionResponse = isChatCompletionResponse(raw) ? raw : {};
 
     if (!response.ok) {
       await logAudit({
@@ -90,16 +106,16 @@ router.post("/", requireAdmin("editor"), async (req, res) => {
       res.json({
         ok: false,
         latencyMs,
-        error: data?.error?.message ?? `HTTP ${response.status}`,
+        error: data.error?.message ?? `HTTP ${response.status}`,
       });
       return;
     }
 
-    const content: string = data?.choices?.[0]?.message?.content ?? "";
+    const content: string = data.choices?.[0]?.message?.content ?? "";
     const tokens = {
-      input: data?.usage?.prompt_tokens ?? null,
-      output: data?.usage?.completion_tokens ?? null,
-      total: data?.usage?.total_tokens ?? null,
+      input: data.usage?.prompt_tokens ?? null,
+      output: data.usage?.completion_tokens ?? null,
+      total: data.usage?.total_tokens ?? null,
     };
 
     await logAudit({
@@ -112,9 +128,9 @@ router.post("/", requireAdmin("editor"), async (req, res) => {
     });
 
     res.json({ ok: true, response: content, latencyMs, tokens });
-  } catch (err: any) {
+  } catch (err: unknown) {
     const latencyMs = Date.now() - startMs;
-    res.json({ ok: false, latencyMs, error: err?.message ?? "Request failed" });
+    res.json({ ok: false, latencyMs, error: errorMessage(err) });
   }
 });
 

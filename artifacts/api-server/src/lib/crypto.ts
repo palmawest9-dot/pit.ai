@@ -17,7 +17,8 @@ function getKey(): Buffer {
 }
 
 // Validate on startup (called once from index.ts).
-// Warns in dev, throws in production where the key is required.
+// Throws in production if the key is missing or malformed — admin features require it.
+// In development, logs a clear warning so the server can still start for non-key-dependent work.
 export function assertEncryptionKeyConfigured(): void {
   const raw = process.env.APP_ENCRYPTION_KEY;
   const valid = !!raw && raw.length === KEY_HEX_LENGTH && /^[0-9a-fA-F]+$/.test(raw);
@@ -27,10 +28,9 @@ export function assertEncryptionKeyConfigured(): void {
       "Generate with: node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\" " +
       "and set it as a Replit Secret. Provider API keys cannot be stored until this is set.";
     if (process.env.NODE_ENV === "production") {
-      console.error("[crypto] FATAL:", msg);
-    } else {
-      console.warn("[crypto] WARNING:", msg);
+      throw new Error(`[crypto] FATAL: ${msg}`);
     }
+    console.warn(`[crypto] WARNING: ${msg}`);
   }
 }
 

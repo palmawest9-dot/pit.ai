@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod/v4";
-import { and, desc, gte, lte, eq } from "drizzle-orm";
+import { and, desc, gte, lte, eq, SQL } from "drizzle-orm";
 import { db, auditLogs, usageLogs } from "@workspace/db";
 import { requireAdmin } from "../../middlewares/require-admin";
 
@@ -18,12 +18,16 @@ router.get("/audit", requireAdmin("viewer"), async (req, res) => {
   const { page, pageSize } = pageResult.data;
   const offset = (page - 1) * pageSize;
 
-  const conditions = [];
+  const conditions: SQL[] = [];
   if (typeof req.query.action === "string") {
     conditions.push(eq(auditLogs.action, req.query.action));
   }
   if (typeof req.query.entityType === "string") {
     conditions.push(eq(auditLogs.entityType, req.query.entityType));
+  }
+  if (typeof req.query.adminUserId === "string") {
+    const uid = Number(req.query.adminUserId);
+    if (Number.isFinite(uid)) conditions.push(eq(auditLogs.adminUserId, uid));
   }
   if (typeof req.query.from === "string") {
     const d = new Date(req.query.from);
@@ -52,7 +56,7 @@ router.get("/usage", requireAdmin("viewer"), async (req, res) => {
   const { page, pageSize } = pageResult.data;
   const offset = (page - 1) * pageSize;
 
-  const conditions = [];
+  const conditions: SQL[] = [];
   if (typeof req.query.status === "string") {
     conditions.push(eq(usageLogs.status, req.query.status));
   }
