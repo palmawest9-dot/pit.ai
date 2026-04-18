@@ -11,7 +11,7 @@ import {
   Layers,
   Terminal, Plus, ExternalLink, Sparkles, FlaskConical,
   RotateCcw, Power, Trash2, Loader2,
-  KeyRound,
+  KeyRound, Download,
 } from "lucide-react";
 import { toast } from "sonner";
 import { adminApi, type AdminMe, type Provider, type Chatbot, type UsageLog } from "@/lib/admin-api";
@@ -347,6 +347,33 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
   const pagedReqs  = filteredUsage.slice((reqPage - 1) * PAGE_SIZE, reqPage * PAGE_SIZE);
   const totalPages = Math.max(1, Math.ceil(filteredUsage.length / PAGE_SIZE));
 
+  const exportCsv = () => {
+    const headers = ["Timestamp","Chatbot","Provider","Input Tokens","Output Tokens","Latency (ms)","Est. Cost","Status"];
+    const rows = filteredUsage.map(log => {
+      const cb   = chatbots.find(c => c.id === log.chatbotId);
+      const prv  = providers.find(p => p.id === log.providerId);
+      const cost = ((log.promptTokens ?? 0) / 1_000_000 * 3) + ((log.completionTokens ?? 0) / 1_000_000 * 15);
+      return [
+        new Date(log.createdAt).toISOString(),
+        cb?.name  ?? (log.chatbotId  != null ? `#${log.chatbotId}`  : ""),
+        prv?.label ?? (log.providerId != null ? `#${log.providerId}` : ""),
+        log.promptTokens     ?? "",
+        log.completionTokens ?? "",
+        log.latencyMs        ?? "",
+        cost > 0 ? cost.toFixed(7) : "0",
+        log.status,
+      ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(",");
+    });
+    const csv  = [headers.join(","), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement("a");
+    a.href     = url;
+    a.download = `usage-logs-${dateRange}-${new Date().toISOString().slice(0,10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const activeProviders = providers.filter(p => p.isActive).length;
   const activeChatbots  = chatbots.filter(c => c.isActive).length;
 
@@ -612,10 +639,22 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
 
         {/* ── recent requests table ─────────────────────────────────── */}
         <Panel>
-          <PanelHeader>
+          <PanelHeader action={
+            <div className="flex items-center gap-2">
+              <input value={searchReq} onChange={e => { setSearchReq(e.target.value); setReqPage(1); }} placeholder="Search status…"
+                className="h-6 px-2 rounded text-xs bg-white/[0.05] border border-white/[0.08] text-white/70 placeholder:text-white/25 outline-none focus:border-violet-500/50 w-36" />
+              <button
+                onClick={exportCsv}
+                disabled={filteredUsage.length === 0}
+                title="Export CSV"
+                className="flex items-center gap-1.5 h-6 px-2 rounded text-xs font-medium bg-white/[0.05] border border-white/[0.08] text-white/50 hover:text-white/80 hover:bg-white/[0.08] hover:border-violet-500/40 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+              >
+                <Download className="w-3 h-3" />
+                Export CSV
+              </button>
+            </div>
+          }>
             Recent Requests
-            <input value={searchReq} onChange={e => { setSearchReq(e.target.value); setReqPage(1); }} placeholder="Search status…"
-              className="h-6 px-2 rounded text-xs bg-white/[0.05] border border-white/[0.08] text-white/70 placeholder:text-white/25 outline-none focus:border-violet-500/50 w-36" />
           </PanelHeader>
           {loading ? (
             <div className="p-4 space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-8 rounded" />)}</div>
