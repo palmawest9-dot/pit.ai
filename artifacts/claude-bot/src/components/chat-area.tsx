@@ -1,8 +1,9 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Send, Sparkles, Loader2, Menu, ChevronDown, Bot,
   Paperclip, TrendingUp, PenLine, GraduationCap, Code2, Coffee, Mic, Asterisk, Square, CircleStop,
+  Copy, Check, ThumbsUp, ThumbsDown, RefreshCw,
 } from "lucide-react";
 import { useLocation } from "wouter";
 import {
@@ -106,6 +107,38 @@ function getGreeting() {
   return "Good evening";
 }
 
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    navigator.clipboard.writeText(code).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+  return (
+    <div
+      className="my-3 rounded-xl overflow-hidden"
+      style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(255,255,255,0.08)" }}
+    >
+      <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5">
+        <span className="text-[10px] uppercase tracking-wider font-mono text-white/35">
+          {lang || "code"}
+        </span>
+        <button
+          onClick={copy}
+          className="flex items-center gap-1 text-[10px] text-white/30 hover:text-white/70 transition-colors py-0.5 px-1.5 rounded-md hover:bg-white/[0.06]"
+        >
+          {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+          <span>{copied ? "Copied" : "Copy"}</span>
+        </button>
+      </div>
+      <pre className="p-3 overflow-x-auto text-xs font-mono text-emerald-300/90">
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
 function MessageContent({ content }: { content: string }) {
   const parts = content.split(/(```[\s\S]*?```)/g);
   return (
@@ -116,25 +149,79 @@ function MessageContent({ content }: { content: string }) {
           const firstBreak = codeContent.indexOf("\n");
           const lang = firstBreak > -1 ? codeContent.slice(0, firstBreak) : "";
           const code = firstBreak > -1 ? codeContent.slice(firstBreak + 1) : codeContent;
-          return (
-            <div
-              key={i}
-              className="my-3 rounded-xl overflow-hidden"
-              style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(255,255,255,0.08)" }}
-            >
-              {lang && (
-                <div className="px-3 py-1.5 text-[10px] uppercase tracking-wider font-mono text-white/35 border-b border-white/5">
-                  {lang}
-                </div>
-              )}
-              <pre className="p-3 overflow-x-auto text-xs font-mono text-emerald-300/90">
-                <code>{code}</code>
-              </pre>
-            </div>
-          );
+          return <CodeBlock key={i} lang={lang} code={code} />;
         }
         return <span key={i}>{part}</span>;
       })}
+    </div>
+  );
+}
+
+function MessageActionBar({
+  content,
+  messageId,
+  onRegenerate,
+  disabled,
+}: {
+  content: string;
+  messageId: number;
+  onRegenerate?: () => void;
+  disabled?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [liked, setLiked] = useState<"like" | "dislike" | null>(null);
+
+  const copy = () => {
+    navigator.clipboard.writeText(content).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+
+  const btnBase =
+    "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-150 active:scale-[0.92]";
+  const btnIdle = "text-white/25 hover:text-white/70 hover:bg-white/[0.06]";
+  const btnActive = "text-violet-400 bg-violet-500/10";
+
+  return (
+    <div
+      className="flex items-center gap-0.5 mt-1.5 ml-0.5"
+      data-testid={`action-bar-${messageId}`}
+    >
+      {/* Copy */}
+      <button onClick={copy} title="Copy" className={`${btnBase} ${copied ? "text-emerald-400" : btnIdle}`}>
+        {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+      </button>
+
+      {/* Like */}
+      <button
+        onClick={() => setLiked((v) => (v === "like" ? null : "like"))}
+        title="Good response"
+        className={`${btnBase} ${liked === "like" ? btnActive : btnIdle}`}
+      >
+        <ThumbsUp className="w-3.5 h-3.5" />
+      </button>
+
+      {/* Dislike */}
+      <button
+        onClick={() => setLiked((v) => (v === "dislike" ? null : "dislike"))}
+        title="Bad response"
+        className={`${btnBase} ${liked === "dislike" ? "text-red-400 bg-red-500/10" : btnIdle}`}
+      >
+        <ThumbsDown className="w-3.5 h-3.5" />
+      </button>
+
+      {/* Regenerate */}
+      {onRegenerate && (
+        <button
+          onClick={onRegenerate}
+          disabled={disabled}
+          title="Regenerate response"
+          className={`${btnBase} ${btnIdle} disabled:opacity-30 disabled:cursor-not-allowed`}
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+        </button>
+      )}
     </div>
   );
 }
@@ -910,6 +997,8 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
   const dropdownPanelRef = useRef<HTMLDivElement>(null);
   const modelButtonRef = useRef<HTMLButtonElement>(null);
   const pendingSentRef = useRef<number | null>(null);
+  const isNearBottomRef = useRef(true);
+  const [showJumpToLatest, setShowJumpToLatest] = useState(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const isMobile = useIsMobile();
@@ -969,12 +1058,49 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
     }
   }, [conversationId]);
 
-  // Auto-scroll
+  // Reset scroll tracking when conversation changes
   useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
+    isNearBottomRef.current = true;
+    setShowJumpToLatest(false);
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [conversationId]);
+
+  // Smart auto-scroll — only fires when user is near the bottom
+  useEffect(() => {
+    if (!isNearBottomRef.current) return;
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages, streamedContent]);
+
+  const handleScrollAreaScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distFromBottom < 80;
+    isNearBottomRef.current = nearBottom;
+    setShowJumpToLatest(!nearBottom);
+  }, []);
+
+  const jumpToLatest = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    isNearBottomRef.current = true;
+    setShowJumpToLatest(false);
+  }, []);
+
+  // Regenerate: resend the last user message
+  const handleRegenerate = useCallback(() => {
+    if (!messages || isStreaming) return;
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (lastUser?.content) {
+      // Scroll to bottom and kick off streaming
+      isNearBottomRef.current = true;
+      setShowJumpToLatest(false);
+      sendMessage(lastUser.content, null);
+    }
+  }, [messages, isStreaming, sendMessage]);
 
   // Close desktop in-flow panel on outside click
   useEffect(() => {
@@ -1236,126 +1362,159 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
       </Sheet>
 
       {/* ── Messages ── */}
-      <div
-        ref={scrollRef}
-        className="flex-1 overflow-y-auto px-4 py-6 min-h-0"
-        style={{ scrollBehavior: "smooth" }}
-      >
-        <div className="max-w-2xl mx-auto space-y-3">
-          {messages?.length === 0 && !isStreaming ? (
-            <div className="flex flex-col items-center justify-center h-48 text-white/25 gap-2">
-              <Bot className="w-8 h-8" />
-              <p className="text-sm">Send a message to start the conversation</p>
-            </div>
-          ) : (
-            messages?.map((msg, idx) => (
-              <div
-                key={msg.id}
-                className={cn(
-                  "flex gap-3 msg-enter",
-                  msg.role === "user" ? "justify-end" : "justify-start"
-                )}
-                style={{ animationDelay: `${Math.min(idx * 0.02, 0.15)}s` }}
-              >
-                {msg.role === "assistant" && (
-                  <div
-                    className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center mt-0.5"
-                    style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)" }}
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-white" />
-                  </div>
-                )}
+      <div className="relative flex-1 min-h-0">
+        <div
+          ref={scrollRef}
+          onScroll={handleScrollAreaScroll}
+          className="h-full overflow-y-auto px-4 py-6"
+        >
+          <div className="max-w-2xl mx-auto space-y-3">
+            {messages?.length === 0 && !isStreaming ? (
+              <div className="flex flex-col items-center justify-center h-48 text-white/25 gap-2">
+                <Bot className="w-8 h-8" />
+                <p className="text-sm">Send a message to start the conversation</p>
+              </div>
+            ) : (
+              messages?.map((msg, idx) => (
                 <div
+                  key={msg.id}
                   className={cn(
-                    "px-4 py-3 max-w-[85%]",
-                    msg.role === "user" ? "text-white" : "text-white/85"
+                    "flex gap-3 msg-enter",
+                    msg.role === "user" ? "justify-end" : "justify-start"
                   )}
-                  style={
-                    msg.role === "user"
-                      ? {
-                          background:
-                            "linear-gradient(135deg, #7c3aed, #6d28d9)",
-                          border: "1px solid rgba(168,85,247,0.4)",
-                          boxShadow:
-                            "inset 0 1px 0 rgba(255,255,255,0.18), 0 8px 24px rgba(109,40,217,0.32)",
-                          borderRadius: "20px",
-                        }
-                      : {
-                          background: "rgba(255,255,255,0.04)",
-                          border: "1px solid rgba(255,255,255,0.08)",
-                          backdropFilter: "blur(18px)",
-                          WebkitBackdropFilter: "blur(18px)",
-                          boxShadow:
-                            "inset 0 1px 0 rgba(255,255,255,0.05), 0 4px 14px rgba(0,0,0,0.18)",
-                          borderRadius: "4px 20px 20px 20px",
-                        }
-                  }
+                  style={{ animationDelay: `${Math.min(idx * 0.02, 0.15)}s` }}
                 >
-                  {msg.imageData && msg.imageMimeType?.startsWith("image/") && (
-                    <img
-                      src={
-                        msg.imageData.startsWith("blob:") || msg.imageData.startsWith("data:")
-                          ? msg.imageData
-                          : `data:${msg.imageMimeType};base64,${msg.imageData}`
-                      }
-                      alt="Attached image"
-                      className="mb-2 max-w-full rounded-xl"
-                      style={{ maxHeight: 260, objectFit: "contain" }}
-                    />
-                  )}
-                  {(msg.content && msg.content !== "[photo]") && (
-                    <MessageContent content={msg.content} />
-                  )}
-                  {msg.role === "assistant" && msg.stopped && (
+                  {msg.role === "assistant" && (
                     <div
-                      className="mt-2 inline-flex items-center gap-1.5 text-[11px] italic text-white/40"
-                      data-testid={`stopped-indicator-${msg.id}`}
-                      title="You stopped this reply before it finished"
+                      className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center mt-0.5"
+                      style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)" }}
                     >
-                      <CircleStop className="w-3 h-3" />
-                      <span>Stopped by you</span>
+                      <Sparkles className="w-3.5 h-3.5 text-white" />
+                    </div>
+                  )}
+                  <div className={cn("flex flex-col max-w-[85%]", msg.role === "user" && "items-end")}>
+                    <div
+                      className={cn(
+                        "px-4 py-3",
+                        msg.role === "user" ? "text-white" : "text-white/85"
+                      )}
+                      style={
+                        msg.role === "user"
+                          ? {
+                              background: "linear-gradient(135deg, #7c3aed, #6d28d9)",
+                              border: "1px solid rgba(168,85,247,0.4)",
+                              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.18), 0 8px 24px rgba(109,40,217,0.32)",
+                              borderRadius: "20px",
+                            }
+                          : {
+                              background: "rgba(255,255,255,0.04)",
+                              border: "1px solid rgba(255,255,255,0.08)",
+                              backdropFilter: "blur(18px)",
+                              WebkitBackdropFilter: "blur(18px)",
+                              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05), 0 4px 14px rgba(0,0,0,0.18)",
+                              borderRadius: "4px 20px 20px 20px",
+                            }
+                      }
+                    >
+                      {msg.imageData && msg.imageMimeType?.startsWith("image/") && (
+                        <img
+                          src={
+                            msg.imageData.startsWith("blob:") || msg.imageData.startsWith("data:")
+                              ? msg.imageData
+                              : `data:${msg.imageMimeType};base64,${msg.imageData}`
+                          }
+                          alt="Attached image"
+                          className="mb-2 max-w-full rounded-xl"
+                          style={{ maxHeight: 260, objectFit: "contain" }}
+                        />
+                      )}
+                      {(msg.content && msg.content !== "[photo]") && (
+                        <MessageContent content={msg.content} />
+                      )}
+                      {msg.role === "assistant" && msg.stopped && (
+                        <div
+                          className="mt-2 inline-flex items-center gap-1.5 text-[11px] italic text-white/40"
+                          data-testid={`stopped-indicator-${msg.id}`}
+                          title="You stopped this reply before it finished"
+                        >
+                          <CircleStop className="w-3 h-3" />
+                          <span>Stopped by you</span>
+                        </div>
+                      )}
+                    </div>
+                    {/* Action bar for completed assistant messages */}
+                    {msg.role === "assistant" && msg.content && !isStreaming && (
+                      <MessageActionBar
+                        content={msg.content}
+                        messageId={msg.id}
+                        onRegenerate={handleRegenerate}
+                        disabled={isStreaming}
+                      />
+                    )}
+                  </div>
+                  {msg.role === "user" && <div className="w-7 shrink-0" />}
+                </div>
+              ))
+            )}
+
+            {/* Streaming bubble */}
+            {isStreaming && (
+              <div className="flex gap-3 justify-start msg-enter">
+                <div
+                  className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center mt-0.5"
+                  style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)" }}
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-white" />
+                </div>
+                <div
+                  className="px-4 py-3 max-w-[85%] text-white/85"
+                  style={{
+                    background: "rgba(255,255,255,0.04)",
+                    border: "1px solid rgba(255,255,255,0.08)",
+                    backdropFilter: "blur(18px)",
+                    WebkitBackdropFilter: "blur(18px)",
+                    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05), 0 4px 14px rgba(0,0,0,0.18)",
+                    borderRadius: "4px 20px 20px 20px",
+                  }}
+                >
+                  {streamedContent ? (
+                    <MessageContent content={streamedContent} />
+                  ) : (
+                    <div className="flex items-center gap-1.5 py-1">
+                      <div className="typing-dot" />
+                      <div className="typing-dot" />
+                      <div className="typing-dot" />
                     </div>
                   )}
                 </div>
-                {msg.role === "user" && <div className="w-7 shrink-0" />}
               </div>
-            ))
-          )}
-
-          {/* Streaming bubble */}
-          {isStreaming && (
-            <div className="flex gap-3 justify-start msg-enter">
-              <div
-                className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center mt-0.5"
-                style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)" }}
-              >
-                <Sparkles className="w-3.5 h-3.5 text-white" />
-              </div>
-              <div
-                className="px-4 py-3 max-w-[85%] text-white/85"
-                style={{
-                  background: "rgba(255,255,255,0.04)",
-                  border: "1px solid rgba(255,255,255,0.08)",
-                  backdropFilter: "blur(18px)",
-                  WebkitBackdropFilter: "blur(18px)",
-                  boxShadow:
-                    "inset 0 1px 0 rgba(255,255,255,0.05), 0 4px 14px rgba(0,0,0,0.18)",
-                  borderRadius: "4px 20px 20px 20px",
-                }}
-              >
-                {streamedContent ? (
-                  <MessageContent content={streamedContent} />
-                ) : (
-                  <div className="flex items-center gap-1.5 py-1">
-                    <div className="typing-dot" />
-                    <div className="typing-dot" />
-                    <div className="typing-dot" />
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
+
+        {/* Jump to latest floating button */}
+        <AnimatePresence>
+          {showJumpToLatest && (
+            <motion.button
+              initial={{ opacity: 0, y: 8, scale: 0.92 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.92 }}
+              transition={{ duration: 0.18, ease: "easeOut" }}
+              onClick={jumpToLatest}
+              className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium text-white/85 shadow-lg"
+              style={{
+                background: "rgba(20,16,34,0.90)",
+                border: "1px solid rgba(168,85,247,0.35)",
+                backdropFilter: "blur(16px)",
+                WebkitBackdropFilter: "blur(16px)",
+                boxShadow: "0 8px 24px rgba(0,0,0,0.45), 0 0 0 1px rgba(168,85,247,0.15)",
+              }}
+            >
+              <ChevronDown className="w-3.5 h-3.5 text-violet-400" />
+              Jump to latest
+            </motion.button>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* ── Input bar ── */}

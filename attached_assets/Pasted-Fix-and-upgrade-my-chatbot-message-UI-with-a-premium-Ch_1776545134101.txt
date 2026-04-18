@@ -1,0 +1,77 @@
+Fix and upgrade my chatbot message UI with a premium ChatGPT-style response experience.
+
+I need these UX improvements combined into one task:
+
+1. Add response action buttons to every assistant message
+For every AI response, show a small action bar like ChatGPT.
+Include these buttons:
+- Copy
+- Like
+- Dislike
+- Regenerate / Retry
+
+Do NOT include:
+- Share button
+
+Requirements:
+- Show the action buttons under every assistant response
+- Keep the design minimal, clean, and premium
+- Buttons should work on desktop and mobile
+- Icons should be compact and elegant
+- Add hover and active states
+- Add tap-friendly spacing on mobile
+- Copy should show brief “Copied” feedback
+- Like / dislike should be toggleable and visually clear
+- Regenerate should resend the previous user prompt and replace or append the assistant reply based on the existing app flow
+
+2. Add one-click copy support
+- Every assistant response should be copyable with one click
+- Code blocks must also have their own top-right Copy button
+- Normal prompt/text responses should also have a Copy button in the response action bar
+- Copy must preserve formatting as much as possible
+- Must work on mobile too
+
+3. Fix broken auto-scroll while streaming
+Right now, when the assistant is generating text, the chat forcibly stays pinned to the bottom.
+This is bad UX because the user cannot scroll up to read earlier content.
+
+Change the behavior to:
+- Auto-scroll only if the user is already near the bottom
+- If the user manually scrolls upward, pause auto-scroll
+- While paused, do not force the view back down during streaming
+- If new content arrives while the user is away from the bottom, show a floating “Jump to latest” button
+- Clicking that button should smoothly scroll to the latest message and resume auto-scroll
+
+4. Maintain streaming-friendly UX
+- Keep token-by-token / streaming response rendering
+- Do not break markdown formatting
+- Do not break code blocks
+- Do not cause layout jumping
+- Long responses must remain readable while streaming
+
+5. Mobile-first behavior
+- Response action buttons must be touch-friendly
+- Copy button and regenerate button must be easy to tap
+- The “Jump to latest” button should not block the input box
+- Scrolling should feel smooth on mobile
+- No accidental auto-scroll lock on touch devices
+
+6. UI quality
+- Dark theme compatible
+- Premium AI SaaS look
+- Clean spacing
+- Subtle animations only
+- No clutter
+- No oversized buttons
+
+7. Expected final result
+For every assistant message:
+- Show action buttons: Copy, Like, Dislike, Regenerate
+- No Share button
+- Code blocks have their own Copy button
+- User can scroll up while the bot is still writing
+- Auto-scroll only happens when appropriate
+- “Jump to latest” appears when needed
+- Works well on desktop and mobile
+
+Please implement this as production-ready UI and behavior, not as a rough demo.
