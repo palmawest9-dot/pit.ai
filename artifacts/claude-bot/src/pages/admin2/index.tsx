@@ -14,7 +14,7 @@ import {
   KeyRound,
 } from "lucide-react";
 import { toast } from "sonner";
-import { adminApi, type AdminMe, type Provider } from "@/lib/admin-api";
+import { adminApi, type AdminMe, type Provider, type Chatbot, type UsageLog } from "@/lib/admin-api";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -144,9 +144,6 @@ function computeEfficiency(logs: UsageLog[], chatbots: Chatbot[]) {
   return { avgIn, avgOut, ratio, best, worst, systemPromptTokens: systemPromptAvg };
 }
 
-/* ─── types (local aliases for clarity) ─────────────────────────── */
-type UsageLog = { id: number; chatbotId: number|null; providerId: number|null; userId: number|null; status: string; promptTokens: number|null; completionTokens: number|null; latencyMs: number|null; createdAt: string };
-type Chatbot  = { id: number; name: string; model: string; systemPrompt: string; isActive: boolean; providerId: number|null; [k: string]: unknown };
 
 /* ─── hooks ──────────────────────────────────────────────────────── */
 function useDashboardData(dateRange: string) {
@@ -162,7 +159,7 @@ function useDashboardData(dateRange: string) {
 
   return {
     providers:    providers.data ?? [],
-    chatbots:     (chatbots.data ?? []) as Chatbot[],
+    chatbots:     chatbots.data ?? [],
     auditLogs:    audit.data?.data ?? [],
     usageRaw:     (usage.data?.data ?? []) as UsageLog[],
     loading:      providers.isLoading || chatbots.isLoading || usage.isLoading,
