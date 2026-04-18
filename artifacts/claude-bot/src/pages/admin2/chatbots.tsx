@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
@@ -91,6 +91,23 @@ function TagInput({ domains, onChange }: { domains: string[]; onChange: (d: stri
   );
 }
 
+const HEALTH_STALE_MS = 60_000;
+
+function useProviderHealth(providerId: number | null): HealthStatus | undefined {
+  const { isFetching, data, isError, error } = useQuery({
+    queryKey: ["admin2", "provider-health", providerId],
+    queryFn: () => adminApi.providers.test(providerId!),
+    enabled: providerId != null && providerId > 0,
+    staleTime: HEALTH_STALE_MS,
+    retry: false,
+  });
+  if (providerId == null || providerId <= 0) return undefined;
+  if (isFetching && data === undefined) return { loading: true };
+  if (isError) return { loading: false, ok: false, error: error instanceof Error ? error.message : "Failed" };
+  if (data !== undefined) return { loading: false, ok: data.ok, error: data.error };
+  return undefined;
+}
+
 function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
   initial?: Chatbot; providers: Provider[];
   onSave: (d: FormState) => void; onCancel: () => void; saving: boolean;
@@ -116,33 +133,12 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
     webhookUrl: initial?.webhookUrl ?? "",
   });
   const [themeError, setThemeError] = useState(false);
-  const [providerHealth, setProviderHealth] = useState<Record<number, HealthStatus>>({});
-  const inFlightRef = useRef<Set<number>>(new Set());
 
-  const testProvider = useCallback(async (idStr: string) => {
-    if (!idStr) return;
-    const id = Number(idStr);
-    if (!id || inFlightRef.current.has(id)) return;
-    inFlightRef.current.add(id);
-    setProviderHealth(h => ({ ...h, [id]: { loading: true } }));
-    try {
-      const res = await adminApi.providers.test(id);
-      setProviderHealth(h => ({ ...h, [id]: { loading: false, ok: res.ok, error: res.error } }));
-    } catch (e) {
-      setProviderHealth(h => ({ ...h, [id]: { loading: false, ok: false, error: e instanceof Error ? e.message : "Failed" } }));
-    } finally {
-      inFlightRef.current.delete(id);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (form.providerId) testProvider(form.providerId);
-    if (form.fallbackProviderId) testProvider(form.fallbackProviderId);
-  }, []);
+  const primaryHealth = useProviderHealth(form.providerId ? Number(form.providerId) : null);
+  const fallbackHealth = useProviderHealth(form.fallbackProviderId ? Number(form.fallbackProviderId) : null);
 
   const handleProviderChange = (key: "providerId" | "fallbackProviderId", value: string) => {
     setForm(f => ({ ...f, [key]: value }));
-    if (value) testProvider(value);
   };
 
   const inp = (label: string, key: keyof FormState, type = "text", ph = "") => (
@@ -188,7 +184,7 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
               {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
             </select>
             <div className="mt-1 h-4">
-              {form.providerId && <ProviderHealthDot status={providerHealth[Number(form.providerId)]} />}
+              {form.providerId && <ProviderHealthDot status={primaryHealth} />}
             </div>
           </div>
           <div>
@@ -200,7 +196,7 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
               {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
             </select>
             <div className="mt-1 h-4">
-              {form.fallbackProviderId && <ProviderHealthDot status={providerHealth[Number(form.fallbackProviderId)]} />}
+              {form.fallbackProviderId && <ProviderHealthDot status={fallbackHealth} />}
             </div>
           </div>
         </div>
