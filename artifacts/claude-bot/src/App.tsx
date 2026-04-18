@@ -36,8 +36,12 @@ function Admin2App() {
       {(me: AdminMe) => (
         <AdminLayout me={me}>
           <Switch>
-            <Route path="/admin2/providers" component={() => <ProvidersPage me={me} />} />
-            <Route path="/admin2/chatbots" component={() => <ChatbotsPage me={me} />} />
+            <Route path="/admin2/providers/new">{() => <ProvidersPage me={me} initialEditing="new" />}</Route>
+            <Route path="/admin2/providers/:id">{(p: { id?: string }) => <ProvidersPage me={me} initialEditing={p.id} />}</Route>
+            <Route path="/admin2/providers">{() => <ProvidersPage me={me} />}</Route>
+            <Route path="/admin2/chatbots/new">{() => <ChatbotsPage me={me} initialEditing="new" />}</Route>
+            <Route path="/admin2/chatbots/:id">{(p: { id?: string }) => <ChatbotsPage me={me} initialEditing={p.id} />}</Route>
+            <Route path="/admin2/chatbots">{() => <ChatbotsPage me={me} />}</Route>
             <Route path="/admin2/settings" component={() => <SettingsPage me={me} />} />
             <Route path="/admin2/admin-users" component={() => <AdminUsersPage me={me} />} />
             <Route path="/admin2/logs" component={() => <LogsPage me={me} />} />

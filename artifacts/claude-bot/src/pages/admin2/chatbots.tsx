@@ -1,18 +1,60 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Copy, Power, Loader2, Search, TestTube2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Copy, Power, Loader2, Search, TestTube2, X } from "lucide-react";
 import { adminApi, type Chatbot, type Provider, type AdminMe } from "@/lib/admin-api";
 import { ConfirmDialog } from "@/components/admin2/ConfirmDialog";
+import { StatusBadge } from "@/components/admin2/StatusBadge";
+import { FormSection } from "@/components/admin2/FormSection";
+import { Pagination } from "@/components/admin2/Pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 
+const PAGE_SIZE = 10;
+
 type FormState = {
   name: string; slug: string; model: string; systemPrompt: string;
-  providerId: string; isActive: boolean; temperature: string; topP: string; maxTokens: string;
+  welcomeMessage: string; providerId: string; fallbackProviderId: string;
+  isActive: boolean; temperature: string; topP: string; maxTokens: string;
+  allowedDomains: string[]; widgetThemeJson: string; webhookUrl: string;
 };
+
+function TagInput({ domains, onChange }: { domains: string[]; onChange: (d: string[]) => void }) {
+  const [input, setInput] = useState("");
+  const add = () => {
+    const v = input.trim().toLowerCase();
+    if (!v) return;
+    if (!domains.includes(v)) onChange([...domains, v]);
+    setInput("");
+  };
+  return (
+    <div>
+      <div className="flex flex-wrap gap-1.5 mb-2">
+        {domains.map((d) => (
+          <span key={d} className="inline-flex items-center gap-1 text-xs bg-violet-500/15 text-violet-300 border border-violet-500/25 px-2 py-0.5 rounded-full">
+            {d}
+            <button onClick={() => onChange(domains.filter(x => x !== d))} className="hover:text-white ml-0.5">
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <input
+          placeholder="example.com"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }}
+          className="flex-1 bg-white/[0.04] border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50"
+        />
+        <Button variant="outline" size="sm" onClick={add} type="button" className="border-white/20 text-white/60">Add</Button>
+      </div>
+      <p className="text-[11px] text-white/25 mt-1">Press Enter or comma to add. Leave empty to allow all.</p>
+    </div>
+  );
+}
 
 function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
   initial?: Chatbot; providers: Provider[];
@@ -23,12 +65,22 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
     slug: initial?.slug ?? "",
     model: initial?.model ?? "",
     systemPrompt: initial?.systemPrompt ?? "",
+    welcomeMessage: initial?.welcomeMessage ?? "",
     providerId: initial?.providerId != null ? String(initial.providerId) : "",
+    fallbackProviderId: initial?.fallbackProviderId != null ? String(initial.fallbackProviderId) : "",
     isActive: initial?.isActive ?? true,
-    temperature: initial?.temperature != null ? String(initial.temperature) : "0.7",
-    topP: initial?.topP != null ? String(initial.topP) : "",
-    maxTokens: initial?.maxTokens != null ? String(initial.maxTokens) : "2048",
+    temperature: String(initial?.temperature ?? "0.7"),
+    topP: String(initial?.topP ?? "1"),
+    maxTokens: String(initial?.maxTokens ?? "2048"),
+    allowedDomains: (() => {
+      try { return JSON.parse(initial?.allowedDomainsJson ?? "[]") as string[]; } catch { return []; }
+    })(),
+    widgetThemeJson: (() => {
+      try { return JSON.stringify(JSON.parse(initial?.widgetThemeJson ?? "{}"), null, 2); } catch { return "{}"; }
+    })(),
+    webhookUrl: initial?.webhookUrl ?? "",
   });
+  const [themeError, setThemeError] = useState(false);
 
   const inp = (label: string, key: keyof FormState, type = "text", ph = "") => (
     <div>
@@ -41,54 +93,97 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
     </div>
   );
 
+  const validateAndSave = () => {
+    try { JSON.parse(form.widgetThemeJson); setThemeError(false); }
+    catch { setThemeError(true); toast.error("Widget theme is not valid JSON"); return; }
+    onSave(form);
+  };
+
   return (
-    <div className="space-y-3 max-h-[70vh] overflow-y-auto pr-1">
-      <div className="grid grid-cols-2 gap-3">
-        {inp("Name", "name", "text", "My Chatbot")}
-        {inp("Slug", "slug", "text", "my-chatbot")}
-      </div>
-      <div>
-        <label className="block text-xs text-white/50 mb-1">Provider</label>
-        <select className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
-          value={form.providerId}
-          onChange={(e) => setForm(f => ({ ...f, providerId: e.target.value }))}>
-          <option value="">— None —</option>
-          {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
-        </select>
-      </div>
-      {inp("Model", "model", "text", "gpt-4o-mini")}
-      <div>
-        <label className="block text-xs text-white/50 mb-1">System Prompt</label>
-        <textarea className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50 resize-none"
-          rows={4} placeholder="You are a helpful assistant..."
-          value={form.systemPrompt}
-          onChange={(e) => setForm(f => ({ ...f, systemPrompt: e.target.value }))} />
-      </div>
-      <div className="grid grid-cols-3 gap-3">
-        <div>
-          <label className="block text-xs text-white/50 mb-1">Temperature <span className="text-white/25">{form.temperature || "—"}</span></label>
-          <input type="range" min="0" max="2" step="0.05"
-            className="w-full accent-violet-500"
-            value={form.temperature || "0.7"}
-            onChange={(e) => setForm(f => ({ ...f, temperature: e.target.value }))} />
+    <div className="space-y-5 max-h-[72vh] overflow-y-auto pr-1">
+      <FormSection title="Identity">
+        <div className="grid grid-cols-2 gap-3">
+          {inp("Name", "name", "text", "My Chatbot")}
+          {inp("Slug", "slug", "text", "my-chatbot")}
         </div>
-        <div>
-          <label className="block text-xs text-white/50 mb-1">Top-P <span className="text-white/25">{form.topP || "default"}</span></label>
-          <input type="range" min="0" max="1" step="0.05"
-            className="w-full accent-violet-500"
-            value={form.topP || "1"}
-            onChange={(e) => setForm(f => ({ ...f, topP: e.target.value }))} />
+        {inp("Welcome Message", "welcomeMessage", "text", "Hi! How can I help you today?")}
+        <div className="flex items-center gap-2">
+          <input type="checkbox" id="cbActive" checked={form.isActive}
+            onChange={(e) => setForm(f => ({ ...f, isActive: e.target.checked }))} className="accent-violet-500" />
+          <label htmlFor="cbActive" className="text-xs text-white/60">Active</label>
         </div>
-        {inp("Max Tokens", "maxTokens", "number", "2048")}
-      </div>
-      <div className="flex items-center gap-2">
-        <input type="checkbox" id="cbActive" checked={form.isActive}
-          onChange={(e) => setForm(f => ({ ...f, isActive: e.target.checked }))} className="accent-violet-500" />
-        <label htmlFor="cbActive" className="text-xs text-white/60">Active</label>
-      </div>
+      </FormSection>
+
+      <FormSection title="AI Configuration">
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs text-white/50 mb-1">Provider</label>
+            <select className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
+              value={form.providerId}
+              onChange={(e) => setForm(f => ({ ...f, providerId: e.target.value }))}>
+              <option value="">— None —</option>
+              {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs text-white/50 mb-1">Fallback Provider</label>
+            <select className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
+              value={form.fallbackProviderId}
+              onChange={(e) => setForm(f => ({ ...f, fallbackProviderId: e.target.value }))}>
+              <option value="">— None —</option>
+              {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
+            </select>
+          </div>
+        </div>
+        {inp("Model", "model", "text", "gpt-4o-mini")}
+        <div>
+          <label className="block text-xs text-white/50 mb-1">System Prompt</label>
+          <textarea className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50 resize-none"
+            rows={4} placeholder="You are a helpful assistant..."
+            value={form.systemPrompt}
+            onChange={(e) => setForm(f => ({ ...f, systemPrompt: e.target.value }))} />
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          <div>
+            <label className="block text-xs text-white/50 mb-1">Temperature <span className="text-white/30">{form.temperature}</span></label>
+            <input type="range" min="0" max="2" step="0.05" className="w-full accent-violet-500"
+              value={form.temperature}
+              onChange={(e) => setForm(f => ({ ...f, temperature: e.target.value }))} />
+          </div>
+          <div>
+            <label className="block text-xs text-white/50 mb-1">Top-P <span className="text-white/30">{form.topP}</span></label>
+            <input type="range" min="0" max="1" step="0.05" className="w-full accent-violet-500"
+              value={form.topP}
+              onChange={(e) => setForm(f => ({ ...f, topP: e.target.value }))} />
+          </div>
+          {inp("Max Tokens", "maxTokens", "number", "2048")}
+        </div>
+      </FormSection>
+
+      <FormSection title="Access Control" description="Restrict which domains can embed this chatbot.">
+        <TagInput domains={form.allowedDomains} onChange={(d) => setForm(f => ({ ...f, allowedDomains: d }))} />
+      </FormSection>
+
+      <FormSection title="Widget Theme" description="JSON object for widget visual customization.">
+        <textarea
+          className={`w-full bg-white/[0.04] border rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none font-mono resize-none ${
+            themeError ? "border-red-500/40" : "border-white/10 focus:border-violet-500/50"
+          }`}
+          rows={5}
+          value={form.widgetThemeJson}
+          onChange={(e) => { setForm(f => ({ ...f, widgetThemeJson: e.target.value })); setThemeError(false); }}
+          placeholder='{"primaryColor": "#7c3aed"}'
+        />
+        {themeError && <p className="text-xs text-red-400 mt-1">Invalid JSON</p>}
+      </FormSection>
+
+      <FormSection title="Integrations">
+        {inp("Webhook URL", "webhookUrl", "url", "https://hooks.example.com/chatbot")}
+      </FormSection>
+
       <DialogFooter>
         <Button variant="outline" size="sm" onClick={onCancel} disabled={saving} className="border-white/20 text-white/70">Cancel</Button>
-        <Button size="sm" onClick={() => onSave(form)} disabled={saving}>
+        <Button size="sm" onClick={validateAndSave} disabled={saving}>
           {saving && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}
           {initial ? "Save changes" : "Create"}
         </Button>
@@ -97,13 +192,16 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
   );
 }
 
-export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
+interface ChatbotsPageProps { me: AdminMe; initialEditing?: "new" | string; }
+
+export default function ChatbotsPage({ me: _me, initialEditing }: ChatbotsPageProps) {
   const qc = useQueryClient();
   const [, setLocation] = useLocation();
   const { data: chatbots, isLoading } = useQuery({ queryKey: ["admin2", "chatbots"], queryFn: adminApi.chatbots.list });
   const { data: providers = [] } = useQuery({ queryKey: ["admin2", "providers"], queryFn: adminApi.providers.list });
 
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Chatbot | null | "new">(null);
   const [deleting, setDeleting] = useState<Chatbot | null>(null);
   const [saving, setSaving] = useState(false);
@@ -113,6 +211,14 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
 
   const providerMap = Object.fromEntries(providers.map(p => [p.id, p.label]));
 
+  useEffect(() => {
+    if (!initialEditing || !chatbots) return;
+    if (initialEditing === "new") { setEditing("new"); return; }
+    const id = Number(initialEditing);
+    const found = chatbots.find(c => c.id === id);
+    if (found) setEditing(found);
+  }, [initialEditing, chatbots]);
+
   const filtered = useMemo(() => {
     if (!chatbots) return [];
     const q = search.toLowerCase();
@@ -120,22 +226,36 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
     return chatbots.filter(c => c.name.toLowerCase().includes(q) || c.slug.toLowerCase().includes(q) || (c.model ?? "").toLowerCase().includes(q));
   }, [chatbots, search]);
 
+  const paginated = useMemo(() => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [filtered, page]);
+
+  const closeEditing = () => {
+    setEditing(null);
+    if (initialEditing) setLocation("/admin2/chatbots");
+  };
+
   const handleSave = async (form: FormState) => {
     setSaving(true);
     try {
+      let parsedTheme: unknown = {};
+      try { parsedTheme = JSON.parse(form.widgetThemeJson); } catch { parsedTheme = {}; }
       const body = {
         name: form.name, slug: form.slug, model: form.model,
-        systemPrompt: form.systemPrompt || null,
+        systemPrompt: form.systemPrompt,
+        welcomeMessage: form.welcomeMessage,
         providerId: form.providerId ? Number(form.providerId) : null,
+        fallbackProviderId: form.fallbackProviderId ? Number(form.fallbackProviderId) : null,
         isActive: form.isActive,
-        temperature: form.temperature ? Number(form.temperature) : null,
-        topP: form.topP ? Number(form.topP) : null,
-        maxTokens: form.maxTokens ? Number(form.maxTokens) : null,
+        temperature: Number(form.temperature),
+        topP: Number(form.topP),
+        maxTokens: form.maxTokens ? Number(form.maxTokens) : 2048,
+        allowedDomainsJson: JSON.stringify(form.allowedDomains),
+        widgetThemeJson: JSON.stringify(parsedTheme),
+        webhookUrl: form.webhookUrl || null,
       };
       if (editing === "new") { await adminApi.chatbots.create(body); toast.success("Chatbot created"); }
       else if (editing) { await adminApi.chatbots.update(editing.id, body); toast.success("Chatbot updated"); }
       await qc.invalidateQueries({ queryKey: ["admin2", "chatbots"] });
-      setEditing(null);
+      closeEditing();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); }
     finally { setSaving(false); }
   };
@@ -179,21 +299,20 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
           <h1 className="text-xl font-semibold text-white">Chatbots</h1>
           <p className="text-sm text-white/40 mt-0.5">{chatbots?.length ?? 0} configured</p>
         </div>
-        <Button size="sm" onClick={() => setEditing("new")}><Plus className="w-4 h-4 mr-1" />New Chatbot</Button>
+        <Button size="sm" onClick={() => setLocation("/admin2/chatbots/new")}><Plus className="w-4 h-4 mr-1" />New Chatbot</Button>
       </div>
 
-      {/* Search */}
       <div className="relative mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
         <input type="text" placeholder="Filter by name, slug, or model…" value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           className="w-full bg-white/[0.04] border border-white/10 rounded-lg pl-8 pr-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50" />
       </div>
 
       <div className="rounded-xl overflow-hidden" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
         {isLoading ? (
           <div className="p-4 space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-14 rounded-lg" />)}</div>
-        ) : !filtered.length ? (
+        ) : !paginated.length ? (
           <p className="text-center text-white/30 text-sm py-12">{search ? "No matches." : "No chatbots yet."}</p>
         ) : (
           <div className="overflow-x-auto">
@@ -209,7 +328,7 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
-                {filtered.map((c) => (
+                {paginated.map((c) => (
                   <tr key={c.id} className="hover:bg-white/[0.02]">
                     <td className="px-4 py-3 font-medium text-white/90">{c.name}</td>
                     <td className="px-4 py-3 text-white/40 font-mono text-xs">{c.slug}</td>
@@ -218,14 +337,9 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
                       <div className="text-[11px] text-white/30 font-mono">{c.model || "—"}</div>
                     </td>
                     <td className="px-4 py-3 text-xs text-white/40 font-mono">
-                      {c.temperature != null ? c.temperature : "—"} / {c.topP != null ? c.topP : "—"}
+                      {c.temperature} / {c.topP}
                     </td>
-                    <td className="px-4 py-3">
-                      <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full ${c.isActive ? "text-green-400 bg-green-500/10" : "text-white/30 bg-white/[0.04]"}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${c.isActive ? "bg-green-400" : "bg-white/20"}`} />
-                        {c.isActive ? "Active" : "Inactive"}
-                      </span>
-                    </td>
+                    <td className="px-4 py-3"><StatusBadge active={c.isActive} /></td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
                         <button onClick={() => setLocation(`/admin2/test-console?chatbotId=${c.id}`)} title="Test in console"
@@ -240,7 +354,7 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
                           className="p-1.5 rounded-lg text-white/40 hover:text-blue-400 hover:bg-blue-500/10 transition-colors disabled:opacity-40">
                           {duplicating === c.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5" />}
                         </button>
-                        <button onClick={() => setEditing(c)} title="Edit"
+                        <button onClick={() => setLocation(`/admin2/chatbots/${c.id}`)} title="Edit"
                           className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/[0.06] transition-colors">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -256,10 +370,11 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
             </table>
           </div>
         )}
+        <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPage={setPage} />
       </div>
 
-      <Dialog open={!!editing} onOpenChange={(v) => { if (!v) setEditing(null); }}>
-        <DialogContent className="max-w-lg bg-[hsl(240_15%_8%)] border-white/[0.12] text-white">
+      <Dialog open={!!editing} onOpenChange={(v) => { if (!v) closeEditing(); }}>
+        <DialogContent className="max-w-xl bg-[hsl(240_15%_8%)] border-white/[0.12] text-white">
           <DialogHeader>
             <DialogTitle className="text-white">{editing === "new" ? "New Chatbot" : "Edit Chatbot"}</DialogTitle>
           </DialogHeader>
@@ -268,7 +383,7 @@ export default function ChatbotsPage({ me: _me }: { me: AdminMe }) {
               initial={editing === "new" ? undefined : editing}
               providers={providers}
               onSave={handleSave}
-              onCancel={() => setEditing(null)}
+              onCancel={closeEditing}
               saving={saving}
             />
           )}

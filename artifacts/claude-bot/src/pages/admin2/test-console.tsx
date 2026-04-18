@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Play, Loader2, Clock, Hash } from "lucide-react";
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function TestConsolePage({ me: _me }: { me: AdminMe }) {
-  const [selType, setSelType] = useState<"provider" | "chatbot">("provider");
+  const [selType, setSelType] = useState<"provider" | "chatbot">("chatbot");
   const [selId, setSelId] = useState<string>("");
   const [prompt, setPrompt] = useState("");
   const [running, setRunning] = useState(false);
@@ -25,6 +25,20 @@ export default function TestConsolePage({ me: _me }: { me: AdminMe }) {
     queryKey: ["admin2", "chatbots"],
     queryFn: adminApi.chatbots.list,
   });
+
+  // Read query params to pre-select
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const chatbotId = params.get("chatbotId");
+    const providerId = params.get("providerId");
+    if (chatbotId) {
+      setSelType("chatbot");
+      setSelId(chatbotId);
+    } else if (providerId) {
+      setSelType("provider");
+      setSelId(providerId);
+    }
+  }, []);
 
   const handleRun = async () => {
     if (!selId) { toast.error("Select a provider or chatbot first"); return; }
@@ -60,7 +74,7 @@ export default function TestConsolePage({ me: _me }: { me: AdminMe }) {
         {/* Target selector */}
         <div className="rounded-xl p-4 space-y-3" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
           <div className="flex gap-2">
-            {(["provider", "chatbot"] as const).map((t) => (
+            {(["chatbot", "provider"] as const).map((t) => (
               <button key={t} onClick={() => { setSelType(t); setSelId(""); }}
                 className={`px-3 py-1.5 rounded-lg text-sm font-medium capitalize transition-all ${
                   selType === t ? "bg-violet-600/30 text-violet-300 border border-violet-500/30" : "text-white/40 hover:text-white/60 border border-transparent"
@@ -79,10 +93,15 @@ export default function TestConsolePage({ me: _me }: { me: AdminMe }) {
               {options.map(o => (
                 <option key={o.id} value={String(o.id)}>
                   {"label" in o ? o.label : (o as { name: string }).name}
-                  {selType === "provider" && " model" in o ? ` (${(o as { defaultModel: string }).defaultModel || "?"})` : ""}
+                  {selType === "provider" && "defaultModel" in o && (o as { defaultModel: string }).defaultModel
+                    ? ` (${(o as { defaultModel: string }).defaultModel})`
+                    : ""}
                 </option>
               ))}
             </select>
+          )}
+          {options.length === 0 && !loading && (
+            <p className="text-xs text-white/30">No active {selType}s found.</p>
           )}
         </div>
 

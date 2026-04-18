@@ -4,9 +4,13 @@ import { toast } from "sonner";
 import { Plus, UserX, ChevronDown, Loader2, Search } from "lucide-react";
 import { adminApi, type AdminUser, type AdminRole, type AdminMe } from "@/lib/admin-api";
 import { ConfirmDialog } from "@/components/admin2/ConfirmDialog";
+import { StatusBadge } from "@/components/admin2/StatusBadge";
+import { Pagination } from "@/components/admin2/Pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+
+const PAGE_SIZE = 10;
 
 const ROLES: AdminRole[] = ["viewer", "editor", "superadmin"];
 const ROLE_COLORS: Record<AdminRole, string> = {
@@ -28,6 +32,7 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
   const { data: users, isLoading } = useQuery({ queryKey: ["admin2", "admin-users"], queryFn: adminApi.adminUsers.list });
 
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [addOpen, setAddOpen] = useState(false);
   const [addEmail, setAddEmail] = useState("");
   const [addRole, setAddRole] = useState<AdminRole>("viewer");
@@ -44,6 +49,8 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
     if (!q) return users;
     return users.filter(u => u.email.toLowerCase().includes(q) || u.role.includes(q));
   }, [users, search]);
+
+  const paginated = useMemo(() => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [filtered, page]);
 
   const handleAdd = async () => {
     if (!addEmail.trim() || !addEmail.includes("@")) { toast.error("Enter a valid email address"); return; }
@@ -100,7 +107,7 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
           type="text"
           placeholder="Filter by email or role…"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           className="w-full bg-white/[0.04] border border-white/10 rounded-lg pl-8 pr-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50"
         />
       </div>
@@ -124,7 +131,7 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
-                {filtered.map((u) => {
+                {paginated.map((u) => {
                   const isMe = u.id === me.adminUserId;
                   return (
                     <tr key={u.id} className="hover:bg-white/[0.02]">
@@ -150,10 +157,7 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
                         )}
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full ${u.isActive ? "text-green-400 bg-green-500/10" : "text-red-400 bg-red-500/10"}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${u.isActive ? "bg-green-400" : "bg-red-400"}`} />
-                          {u.isActive ? "Active" : "Revoked"}
-                        </span>
+                        <StatusBadge active={u.isActive} activeLabel="Active" inactiveLabel="Revoked" />
                       </td>
                       <td className="px-4 py-3 text-xs text-white/35">
                         {new Date(u.createdAt).toLocaleDateString()}
@@ -180,6 +184,7 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
             </table>
           </div>
         )}
+        <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPage={setPage} />
       </div>
 
       {/* Add admin dialog */}

@@ -27,12 +27,17 @@ export interface Chatbot {
   name: string;
   slug: string;
   providerId: number | null;
+  fallbackProviderId: number | null;
   model: string;
-  systemPrompt: string | null;
+  systemPrompt: string;
+  welcomeMessage: string;
   isActive: boolean;
-  temperature: number | null;
-  topP: number | null;
-  maxTokens: number | null;
+  temperature: number;
+  topP: number;
+  maxTokens: number;
+  allowedDomainsJson: string;
+  widgetThemeJson: string;
+  webhookUrl: string | null;
   createdAt: string;
   updatedAt: string;
 }

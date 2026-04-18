@@ -1,14 +1,20 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { Plus, Pencil, Trash2, RotateCcw, Power, TestTube2, Loader2, Eye, EyeOff, Check, X, Search } from "lucide-react";
 import { adminApi, type Provider, type AdminMe } from "@/lib/admin-api";
 import { ConfirmDialog } from "@/components/admin2/ConfirmDialog";
+import { StatusBadge } from "@/components/admin2/StatusBadge";
+import { MaskedKey } from "@/components/admin2/MaskedKey";
+import { Pagination } from "@/components/admin2/Pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
+
+const PAGE_SIZE = 10;
 
 type FormState = {
   providerName: string; label: string; baseUrl: string;
@@ -137,11 +143,15 @@ function RotateKeyDialog({ provider, onClose }: { provider: Provider; onClose: (
   );
 }
 
-export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
+interface ProvidersPageProps { me: AdminMe; initialEditing?: "new" | string; }
+
+export default function ProvidersPage({ me: _me, initialEditing }: ProvidersPageProps) {
   const qc = useQueryClient();
+  const [, setLocation] = useLocation();
   const { data: providers, isLoading } = useQuery({ queryKey: ["admin2", "providers"], queryFn: adminApi.providers.list });
 
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<Provider | null | "new">(null);
   const [deleting, setDeleting] = useState<Provider | null>(null);
   const [rotating, setRotating] = useState<Provider | null>(null);
@@ -151,12 +161,27 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
   const [testResults, setTestResults] = useState<Record<number, { ok: boolean; msg: string }>>({});
   const [toggling, setToggling] = useState<number | null>(null);
 
+  useEffect(() => {
+    if (!initialEditing || !providers) return;
+    if (initialEditing === "new") { setEditing("new"); return; }
+    const id = Number(initialEditing);
+    const found = providers.find(p => p.id === id);
+    if (found) setEditing(found);
+  }, [initialEditing, providers]);
+
+  const closeEditing = () => {
+    setEditing(null);
+    if (initialEditing) setLocation("/admin2/providers");
+  };
+
   const filtered = useMemo(() => {
     if (!providers) return [];
     const q = search.toLowerCase();
     if (!q) return providers;
     return providers.filter(p => p.label.toLowerCase().includes(q) || p.providerName.toLowerCase().includes(q) || (p.defaultModel ?? "").toLowerCase().includes(q));
   }, [providers, search]);
+
+  const paginated = useMemo(() => filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), [filtered, page]);
 
   const handleSave = async (form: FormState) => {
     setSaving(true);
@@ -169,7 +194,7 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
         toast.success("Provider updated");
       }
       await qc.invalidateQueries({ queryKey: ["admin2", "providers"] });
-      setEditing(null);
+      closeEditing();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to save");
     } finally { setSaving(false); }
@@ -216,7 +241,7 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
           <h1 className="text-xl font-semibold text-white">AI Providers</h1>
           <p className="text-sm text-white/40 mt-0.5">{providers?.length ?? 0} configured</p>
         </div>
-        <Button size="sm" onClick={() => setEditing("new")}>
+        <Button size="sm" onClick={() => setLocation("/admin2/providers/new")}>
           <Plus className="w-4 h-4 mr-1" />New Provider
         </Button>
       </div>
@@ -225,7 +250,7 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
       <div className="relative mb-4">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/25" />
         <input type="text" placeholder="Filter by name, provider type, or model…" value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
           className="w-full bg-white/[0.04] border border-white/10 rounded-lg pl-8 pr-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50" />
       </div>
 
@@ -249,7 +274,7 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.04]">
-                {filtered.map((p) => {
+                {paginated.map((p) => {
                   const testR = testResults[p.id];
                   return (
                     <tr key={p.id} className="hover:bg-white/[0.02]">
@@ -260,15 +285,10 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
                       <td className="px-4 py-3 text-white/50 text-xs font-mono truncate max-w-[180px]">{p.baseUrl}</td>
                       <td className="px-4 py-3 text-white/60 text-xs">{p.defaultModel || "—"}</td>
                       <td className="px-4 py-3">
-                        <span className="text-xs font-mono text-white/40">{p.apiKeyMasked ?? "none"}</span>
+                        <MaskedKey value={p.apiKeyMasked} />
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                          p.isActive ? "text-green-400 bg-green-500/10" : "text-white/30 bg-white/[0.04]"
-                        }`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${p.isActive ? "bg-green-400" : "bg-white/20"}`} />
-                          {p.isActive ? "Active" : "Inactive"}
-                        </span>
+                        <StatusBadge active={p.isActive} />
                         {testR && (
                           <div className={`mt-0.5 text-[10px] flex items-center gap-1 ${testR.ok ? "text-green-400" : "text-red-400"}`}>
                             {testR.ok ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
@@ -295,7 +315,7 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
                             className="p-1.5 rounded-lg text-white/40 hover:text-violet-400 hover:bg-violet-500/10 transition-colors">
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
-                          <button onClick={() => setEditing(p)} title="Edit"
+                          <button onClick={() => setLocation(`/admin2/providers/${p.id}`)} title="Edit"
                             className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/[0.06] transition-colors">
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -312,10 +332,11 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
             </table>
           </div>
         )}
+        <Pagination page={page} pageSize={PAGE_SIZE} total={filtered.length} onPage={setPage} />
       </div>
 
       {/* Create/Edit Dialog */}
-      <Dialog open={!!editing} onOpenChange={(v) => { if (!v) setEditing(null); }}>
+      <Dialog open={!!editing} onOpenChange={(v) => { if (!v) closeEditing(); }}>
         <DialogContent className="max-w-lg bg-[hsl(240_15%_8%)] border-white/[0.12] text-white">
           <DialogHeader>
             <DialogTitle className="text-white">{editing === "new" ? "New Provider" : "Edit Provider"}</DialogTitle>
@@ -324,7 +345,7 @@ export default function ProvidersPage({ me: _me }: { me: AdminMe }) {
             <ProviderForm
               initial={editing === "new" ? undefined : editing}
               onSave={handleSave}
-              onCancel={() => setEditing(null)}
+              onCancel={closeEditing}
               saving={saving}
             />
           )}
