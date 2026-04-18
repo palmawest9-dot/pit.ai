@@ -362,8 +362,7 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
     return list.slice(0, 6);
   }, [chatbots, chatbotUsageMap]);
 
-  const timeLabel    = dateRange === "7d" ? "7 days" : "today";
-  const isSuperAdmin = me.role === "superadmin";
+  const timeLabel = dateRange === "7d" ? "7 days" : "today";
 
   /* provider handlers */
   const handleSave = async (form: FormState) => {
@@ -739,17 +738,15 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
 
                   {/* actions */}
                   <div className="flex items-center gap-1 shrink-0">
-                    {isSuperAdmin && (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button onClick={() => setRotating(p)}
-                            className="p-1.5 rounded-lg text-white/40 hover:text-violet-400 hover:bg-violet-500/10 transition-colors">
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent className="text-xs">Change API key</TooltipContent>
-                      </Tooltip>
-                    )}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button onClick={() => setRotating(p)}
+                          className="p-1.5 rounded-lg text-white/40 hover:text-violet-400 hover:bg-violet-500/10 transition-colors">
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="text-xs">Change API key</TooltipContent>
+                    </Tooltip>
 
                     <Tooltip>
                       <TooltipTrigger asChild>
@@ -761,17 +758,15 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
                       <TooltipContent className="text-xs">{p.isActive ? "Disable" : "Enable"}</TooltipContent>
                     </Tooltip>
 
-                    {isSuperAdmin && (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button onClick={() => setDeleting(p)}
-                            className="p-1.5 rounded-lg text-white/40 hover:text-red-400 hover:bg-red-500/10 transition-colors">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent className="text-xs">Delete provider</TooltipContent>
-                      </Tooltip>
-                    )}
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button onClick={() => setDeleting(p)}
+                          className="p-1.5 rounded-lg text-white/40 hover:text-red-400 hover:bg-red-500/10 transition-colors">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent className="text-xs">Delete provider</TooltipContent>
+                    </Tooltip>
                   </div>
                 </div>
               ))}
