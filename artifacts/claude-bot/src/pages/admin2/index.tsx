@@ -10,7 +10,7 @@ import {
   Bot, Cpu, Clock, AlertTriangle, CheckCircle, BarChart2,
   Layers, ArrowUpRight, ArrowDownRight, Minus,
   Terminal, Plus, ExternalLink, Sparkles, FlaskConical,
-  RotateCcw, Power, Trash2, Pencil, Loader2, Eye, EyeOff,
+  RotateCcw, Power, Trash2, Loader2, Eye, EyeOff,
   KeyRound,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -66,13 +66,12 @@ function computeSummary(logs: UsageLog[]): DashboardSummary {
 
 function computeHourly(logs: UsageLog[]): HourlyPoint[] {
   const buckets: Record<number, HourlyPoint> = {};
-  for (let h = 0; h < 24; h += 3) {
+  for (let h = 0; h < 24; h++) {
     buckets[h] = { h: `${h}h`, requests: 0, input: 0, output: 0, cost: 0 };
   }
   logs.forEach(l => {
-    const h     = new Date(l.createdAt).getHours();
-    const slot  = Math.floor(h / 3) * 3;
-    const b     = buckets[slot];
+    const h = new Date(l.createdAt).getHours();
+    const b = buckets[h];
     if (!b) return;
     b.requests += 1;
     b.input    += l.promptTokens     ?? 0;
@@ -98,20 +97,31 @@ function computeModelUsage(logs: UsageLog[], chatbots: Chatbot[]): ModelPoint[] 
 }
 
 function computeSparklines(logs: UsageLog[]): Record<string, number[]> {
-  if (logs.length === 0) return { requests: [], inputTok: [], outputTok: [], cost: [], avgTok: [] };
-  const N     = Math.min(7, logs.length);
-  const size  = Math.ceil(logs.length / N);
+  const days: string[] = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(Date.now() - i * 86400000);
+    days.push(d.toISOString().slice(0, 10));
+  }
+  type DayBucket = { requests: number; inTok: number; outTok: number };
+  const dayMap: Record<string, DayBucket> = {};
+  days.forEach(d => { dayMap[d] = { requests: 0, inTok: 0, outTok: 0 }; });
+  logs.forEach(l => {
+    const day = new Date(l.createdAt).toISOString().slice(0, 10);
+    if (dayMap[day]) {
+      dayMap[day].requests += 1;
+      dayMap[day].inTok    += l.promptTokens     ?? 0;
+      dayMap[day].outTok   += l.completionTokens ?? 0;
+    }
+  });
   const out: Record<string, number[]> = { requests: [], inputTok: [], outputTok: [], cost: [], avgTok: [] };
-  for (let i = 0; i < N; i++) {
-    const chunk = logs.slice(i * size, (i + 1) * size);
-    const inTok  = chunk.reduce((s, l) => s + (l.promptTokens     ?? 0), 0);
-    const outTok = chunk.reduce((s, l) => s + (l.completionTokens ?? 0), 0);
-    out.requests.push(chunk.length);
+  days.forEach(d => {
+    const { requests, inTok, outTok } = dayMap[d];
+    out.requests.push(requests);
     out.inputTok.push(inTok);
     out.outputTok.push(outTok);
     out.cost.push(parseFloat(((inTok / 1_000_000) * 3 + (outTok / 1_000_000) * 15).toFixed(5)));
-    out.avgTok.push(chunk.length > 0 ? Math.round(outTok / chunk.length) : 0);
-  }
+    out.avgTok.push(requests > 0 ? Math.round(outTok / requests) : 0);
+  });
   return out;
 }
 
@@ -861,16 +871,6 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
                         </button>
                       </TooltipTrigger>
                       <TooltipContent className="text-xs">{p.isActive ? "Disable" : "Enable"}</TooltipContent>
-                    </Tooltip>
-
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <button onClick={() => setEditing(p)}
-                          className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/[0.06] transition-colors">
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                      </TooltipTrigger>
-                      <TooltipContent className="text-xs">Edit provider</TooltipContent>
                     </Tooltip>
 
                     <Tooltip>
