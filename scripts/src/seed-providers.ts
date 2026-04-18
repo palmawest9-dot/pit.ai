@@ -18,9 +18,9 @@ function encryptKey(plaintext: string): string {
   }
   const key = Buffer.from(raw, "hex");
   const iv = crypto.randomBytes(IV_LENGTH);
-  const cipher = crypto.createCipheriv(ALGORITHM, key, iv);
+  const cipher = crypto.createCipheriv(ALGORITHM, key, iv) as crypto.CipherGCM;
   const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  const tag = (cipher as any).getAuthTag() as Buffer;
+  const tag = cipher.getAuthTag();
   return [iv.toString("base64url"), tag.toString("base64url"), encrypted.toString("base64url")].join(".");
 }
 
@@ -59,7 +59,7 @@ const PROVIDERS: ProviderSeed[] = [
     baseUrl:
       (process.env.AI_INTEGRATIONS_GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/$/, ""),
     apiKeyEnvVar: "AI_INTEGRATIONS_GEMINI_API_KEY",
-    defaultModel: "gemini-2.5-flash",
+    defaultModel: "google/gemini-2.5-flash",
     notes: "Google Gemini models via Replit AI Integrations proxy",
   },
   {
@@ -98,19 +98,18 @@ async function seed() {
         `INSERT INTO ai_providers
            (provider_name, label, base_url, api_key_encrypted, default_model, is_active, notes, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, true, $6, NOW(), NOW())
-         ON CONFLICT (provider_name) DO UPDATE
-           SET label             = EXCLUDED.label,
-               base_url          = EXCLUDED.base_url,
-               api_key_encrypted = EXCLUDED.api_key_encrypted,
-               default_model     = EXCLUDED.default_model,
-               notes             = EXCLUDED.notes,
-               updated_at        = NOW()
+         ON CONFLICT (provider_name) DO NOTHING
          RETURNING id`,
         [p.providerName, p.label, p.baseUrl, encryptedKey, p.defaultModel, p.notes],
       );
 
-      console.log(`  [OK]   ${p.label} → id=${res.rows[0].id}`);
-      inserted++;
+      if (res.rows.length > 0) {
+        console.log(`  [OK]   ${p.label} → id=${res.rows[0].id} (inserted)`);
+        inserted++;
+      } else {
+        console.log(`  [SKIP] ${p.label} already exists — skipping (use admin panel to update)`);
+        skipped++;
+      }
     }
 
     console.log(`\nDone — ${inserted} seeded, ${skipped} skipped.`);
