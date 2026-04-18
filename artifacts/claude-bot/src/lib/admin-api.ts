@@ -150,7 +150,7 @@ export const adminApi = {
       request<PagedResult<AuditLog>>("/logs/audit?" + new URLSearchParams(
         Object.fromEntries(Object.entries(params).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]))
       )),
-    usage: (params: { page?: number; status?: string; chatbotId?: number; providerId?: number; from?: string; to?: string }) =>
+    usage: (params: { page?: number; pageSize?: number; status?: string; chatbotId?: number; providerId?: number; from?: string; to?: string }) =>
       request<PagedResult<UsageLog>>("/logs/usage?" + new URLSearchParams(
         Object.fromEntries(Object.entries(params).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]))
       )),
