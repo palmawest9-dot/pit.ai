@@ -577,12 +577,12 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
             <div className="p-4 grid grid-cols-1 lg:grid-cols-3 gap-5">
               <div className="lg:col-span-2 grid grid-cols-2 sm:grid-cols-3 gap-3">
                 {[
-                  { label: "System Prompt Tokens",   value: efficiency ? efficiency.systemPromptTokens.toLocaleString() : "—", color: "text-violet-400" },
-                  { label: "Avg User Input Tokens",  value: efficiency ? efficiency.avgIn.toLocaleString()               : "—", color: "text-blue-400"   },
-                  { label: "Avg Assistant Output",   value: efficiency ? efficiency.avgOut.toLocaleString()              : "—", color: "text-cyan-400"   },
-                  { label: "Compression Ratio",      value: efficiency ? efficiency.ratio.toFixed(2) + "x"               : "—", color: "text-emerald-400"},
-                  { label: "Best Chatbot",           value: efficiency ? efficiency.best                                 : "—", color: "text-amber-400"  },
-                  { label: "Highest Token Usage",    value: efficiency ? efficiency.worst                                : "—", color: "text-red-400"    },
+                  { label: "System Prompt Tokens",   value: efficiency ? efficiency.systemPromptTokens.toLocaleString() : "0",   color: "text-violet-400" },
+                  { label: "Avg User Input Tokens",  value: efficiency ? efficiency.avgIn.toLocaleString()               : "0",   color: "text-blue-400"   },
+                  { label: "Avg Assistant Output",   value: efficiency ? efficiency.avgOut.toLocaleString()              : "0",   color: "text-cyan-400"   },
+                  { label: "Compression Ratio",      value: efficiency ? efficiency.ratio.toFixed(2) + "x"               : "0.00x", color: "text-emerald-400"},
+                  { label: "Best Chatbot",           value: efficiency ? efficiency.best                                 : "—",   color: "text-amber-400"  },
+                  { label: "Highest Token Usage",    value: efficiency ? efficiency.worst                                : "—",   color: "text-red-400"    },
                 ].map(({ label, value, color }) => (
                   <div key={label} className="rounded-lg p-3 bg-white/[0.02] border border-white/[0.05]">
                     <p className="text-[10px] text-white/35 uppercase tracking-wider mb-1">{label}</p>
@@ -816,11 +816,12 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
 
         {/* ── API keys / providers panel ────────────────────────────── */}
         <Panel>
-          <PanelHeader>
-            <span className="flex items-center gap-2"><KeyRound className="w-4 h-4 text-violet-400" />API Keys &amp; Providers</span>
+          <PanelHeader action={
             <Button size="sm" className="h-7 text-xs" onClick={() => setEditing("new")}>
               <Plus className="w-3.5 h-3.5 mr-1" />Add Provider
             </Button>
+          }>
+            <span className="flex items-center gap-2"><KeyRound className="w-4 h-4 text-violet-400" />API Keys &amp; Providers</span>
           </PanelHeader>
 
           {loading ? (
