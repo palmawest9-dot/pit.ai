@@ -123,9 +123,28 @@ async function seed() {
 
     for (const p of PROVIDERS) {
       const rawKey = process.env[p.apiKeyEnvVar];
+
       if (!rawKey) {
-        console.warn(`  [SKIP] ${p.label} — env var ${p.apiKeyEnvVar} is not set`);
-        skipped++;
+        // No API key available — try to backfill models on an existing row only.
+        const res = await client.query(
+          `UPDATE ai_providers
+           SET label         = $2,
+               base_url      = $3,
+               default_model = $4,
+               models        = $5::json,
+               notes         = $6,
+               updated_at    = NOW()
+           WHERE provider_name = $1
+           RETURNING id`,
+          [p.providerName, p.label, p.baseUrl, p.defaultModel, JSON.stringify(p.models), p.notes],
+        );
+        if (res.rows.length > 0) {
+          console.log(`  [OK]   ${p.label} → id=${res.rows[0].id} (models backfilled, key preserved)`);
+          inserted++;
+        } else {
+          console.warn(`  [SKIP] ${p.label} — env var ${p.apiKeyEnvVar} is not set and no existing row found`);
+          skipped++;
+        }
         continue;
       }
 
@@ -135,18 +154,24 @@ async function seed() {
         `INSERT INTO ai_providers
            (provider_name, label, base_url, api_key_encrypted, default_model, models, is_active, notes, created_at, updated_at)
          VALUES ($1, $2, $3, $4, $5, $6::json, true, $7, NOW(), NOW())
-         ON CONFLICT (provider_name) DO NOTHING
-         RETURNING id`,
+         ON CONFLICT (provider_name) DO UPDATE SET
+           label         = EXCLUDED.label,
+           base_url      = EXCLUDED.base_url,
+           default_model = EXCLUDED.default_model,
+           models        = EXCLUDED.models,
+           notes         = EXCLUDED.notes,
+           updated_at    = NOW()
+         RETURNING id, (xmax = 0) AS inserted`,
         [p.providerName, p.label, p.baseUrl, encryptedKey, p.defaultModel, JSON.stringify(p.models), p.notes],
       );
 
-      if (res.rows.length > 0) {
-        console.log(`  [OK]   ${p.label} → id=${res.rows[0].id} (inserted)`);
-        inserted++;
+      const row = res.rows[0];
+      if (row.inserted) {
+        console.log(`  [OK]   ${p.label} → id=${row.id} (inserted)`);
       } else {
-        console.log(`  [SKIP] ${p.label} already exists — skipping (use admin panel to update)`);
-        skipped++;
+        console.log(`  [OK]   ${p.label} → id=${row.id} (models backfilled)`);
       }
+      inserted++;
     }
 
     console.log(`\nDone — ${inserted} seeded, ${skipped} skipped.`);
