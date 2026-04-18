@@ -1,8 +1,8 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
-import { Plus, Pencil, Trash2, Copy, Power, Loader2, Search, TestTube2, X } from "lucide-react";
+import { Plus, Pencil, Trash2, Copy, Power, Loader2, Search, TestTube2, X, CheckCircle2, XCircle, Circle } from "lucide-react";
 import { adminApi, type Chatbot, type Provider, type AdminMe } from "@/lib/admin-api";
 import { ConfirmDialog } from "@/components/admin2/ConfirmDialog";
 import { StatusBadge } from "@/components/admin2/StatusBadge";
@@ -13,6 +13,41 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 
 const PAGE_SIZE = 10;
+
+type HealthStatus = { loading: boolean; ok?: boolean; error?: string };
+
+function ProviderHealthDot({ status }: { status?: HealthStatus }) {
+  if (!status) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] text-white/25">
+        <Circle className="w-3 h-3" />
+        <span>untested</span>
+      </span>
+    );
+  }
+  if (status.loading) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] text-white/40">
+        <Loader2 className="w-3 h-3 animate-spin" />
+        <span>checking…</span>
+      </span>
+    );
+  }
+  if (status.ok) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400">
+        <CheckCircle2 className="w-3 h-3" />
+        <span>reachable</span>
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] text-red-400" title={status.error}>
+      <XCircle className="w-3 h-3" />
+      <span>unreachable</span>
+    </span>
+  );
+}
 
 type FormState = {
   name: string; slug: string; model: string; systemPrompt: string;
@@ -81,6 +116,34 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
     webhookUrl: initial?.webhookUrl ?? "",
   });
   const [themeError, setThemeError] = useState(false);
+  const [providerHealth, setProviderHealth] = useState<Record<number, HealthStatus>>({});
+  const inFlightRef = useRef<Set<number>>(new Set());
+
+  const testProvider = useCallback(async (idStr: string) => {
+    if (!idStr) return;
+    const id = Number(idStr);
+    if (!id || inFlightRef.current.has(id)) return;
+    inFlightRef.current.add(id);
+    setProviderHealth(h => ({ ...h, [id]: { loading: true } }));
+    try {
+      const res = await adminApi.providers.test(id);
+      setProviderHealth(h => ({ ...h, [id]: { loading: false, ok: res.ok, error: res.error } }));
+    } catch (e) {
+      setProviderHealth(h => ({ ...h, [id]: { loading: false, ok: false, error: e instanceof Error ? e.message : "Failed" } }));
+    } finally {
+      inFlightRef.current.delete(id);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (form.providerId) testProvider(form.providerId);
+    if (form.fallbackProviderId) testProvider(form.fallbackProviderId);
+  }, []);
+
+  const handleProviderChange = (key: "providerId" | "fallbackProviderId", value: string) => {
+    setForm(f => ({ ...f, [key]: value }));
+    if (value) testProvider(value);
+  };
 
   const inp = (label: string, key: keyof FormState, type = "text", ph = "") => (
     <div>
@@ -120,19 +183,25 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
             <label className="block text-xs text-white/50 mb-1">Provider</label>
             <select className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
               value={form.providerId}
-              onChange={(e) => setForm(f => ({ ...f, providerId: e.target.value }))}>
+              onChange={(e) => handleProviderChange("providerId", e.target.value)}>
               <option value="">— None —</option>
               {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
             </select>
+            <div className="mt-1 h-4">
+              {form.providerId && <ProviderHealthDot status={providerHealth[Number(form.providerId)]} />}
+            </div>
           </div>
           <div>
             <label className="block text-xs text-white/50 mb-1">Fallback Provider</label>
             <select className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
               value={form.fallbackProviderId}
-              onChange={(e) => setForm(f => ({ ...f, fallbackProviderId: e.target.value }))}>
+              onChange={(e) => handleProviderChange("fallbackProviderId", e.target.value)}>
               <option value="">— None —</option>
               {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
             </select>
+            <div className="mt-1 h-4">
+              {form.fallbackProviderId && <ProviderHealthDot status={providerHealth[Number(form.fallbackProviderId)]} />}
+            </div>
           </div>
         </div>
         {inp("Model", "model", "text", "gpt-4o-mini")}
