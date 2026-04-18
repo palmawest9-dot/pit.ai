@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Loader2, Eye, EyeOff, X } from "lucide-react";
+import { Loader2, Eye, EyeOff, X, GripVertical } from "lucide-react";
 import { adminApi, type Provider } from "@/lib/admin-api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -23,22 +23,72 @@ export const EMPTY_FORM: FormState = {
 
 function ModelListEditor({ models, onChange }: { models: string[]; onChange: (m: string[]) => void }) {
   const [input, setInput] = useState("");
+  const dragIndex = useRef<number | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+
   const add = () => {
     const v = input.trim();
     if (!v || models.includes(v)) return;
     onChange([...models, v]);
     setInput("");
   };
+
+  const handleDragStart = (index: number) => {
+    dragIndex.current = index;
+  };
+
+  const handleDragOver = (e: React.DragEvent, index: number) => {
+    e.preventDefault();
+    setDragOverIndex(index);
+  };
+
+  const handleDrop = (e: React.DragEvent, dropIndex: number) => {
+    e.preventDefault();
+    const from = dragIndex.current;
+    if (from === null || from === dropIndex) { setDragOverIndex(null); return; }
+    const next = [...models];
+    const [item] = next.splice(from, 1);
+    next.splice(dropIndex, 0, item);
+    onChange(next);
+    dragIndex.current = null;
+    setDragOverIndex(null);
+  };
+
+  const handleDragEnd = () => {
+    dragIndex.current = null;
+    setDragOverIndex(null);
+  };
+
   return (
     <div>
-      <div className="flex flex-wrap gap-1.5 mb-2 min-h-[24px]">
-        {models.map((m) => (
-          <span key={m} className="inline-flex items-center gap-1 text-xs bg-violet-500/15 text-violet-300 border border-violet-500/25 px-2 py-0.5 rounded-full font-mono">
-            {m}
-            <button type="button" onClick={() => onChange(models.filter(x => x !== m))} className="hover:text-white ml-0.5">
+      <div className="flex flex-col gap-1 mb-2 min-h-[24px]">
+        {models.map((m, i) => (
+          <div
+            key={m}
+            draggable
+            onDragStart={() => handleDragStart(i)}
+            onDragOver={(e) => handleDragOver(e, i)}
+            onDrop={(e) => handleDrop(e, i)}
+            onDragEnd={handleDragEnd}
+            className={`inline-flex items-center gap-1.5 text-xs bg-violet-500/15 text-violet-300 border px-2 py-1 rounded-lg font-mono cursor-grab active:cursor-grabbing select-none transition-colors ${
+              dragOverIndex === i
+                ? "border-violet-400/60 bg-violet-500/25"
+                : "border-violet-500/25"
+            }`}
+          >
+            <GripVertical className="w-3 h-3 text-violet-400/50 flex-shrink-0" />
+            <span className="flex-1 truncate">{m}</span>
+            {i === 0 && (
+              <span className="text-[9px] uppercase tracking-wider text-violet-400/60 font-sans mr-0.5">default</span>
+            )}
+            <button
+              type="button"
+              onClick={() => onChange(models.filter(x => x !== m))}
+              className="hover:text-white ml-0.5 flex-shrink-0"
+            >
               <X className="w-3 h-3" />
             </button>
-          </span>
+          </div>
         ))}
       </div>
       <div className="flex gap-2">
@@ -51,7 +101,7 @@ function ModelListEditor({ models, onChange }: { models: string[]; onChange: (m:
         />
         <Button variant="outline" size="sm" onClick={add} type="button" className="border-white/20 text-white/60">Add</Button>
       </div>
-      <p className="text-[11px] text-white/25 mt-1">Press Enter or comma to add. These populate the model dropdown in chatbot config.</p>
+      <p className="text-[11px] text-white/25 mt-1">Drag to reorder. The first model is shown as default in the chatbot combobox.</p>
     </div>
   );
 }
