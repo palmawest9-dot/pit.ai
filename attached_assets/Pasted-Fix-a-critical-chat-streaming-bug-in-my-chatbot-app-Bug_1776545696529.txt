@@ -1,0 +1,41 @@
+Fix a critical chat streaming bug in my chatbot app.
+
+Bug:
+When the assistant is streaming a reply in one chat, if the user opens a new chat before the reply finishes, the same streaming response continues inside the new chat. This is wrong.
+
+Expected behavior:
+- Every streaming assistant response must be strictly bound to its original conversationId/chatId
+- Opening or switching to a different chat must NOT move the in-progress reply into the newly opened chat
+- The new chat should start clean with no leaked content from the previous chat
+
+Implement one of these correct behaviors:
+1. Preferred: cancel the in-progress stream when the user switches chats or creates a new chat
+OR
+2. Acceptable: allow the old stream to continue in the background, but keep it attached only to the original conversation and never render it in the newly opened chat
+
+Requirements:
+- Scope all streaming state by conversationId/chatId
+- Do not use one global “current assistant response” state across all chats
+- Abort the previous request with AbortController when switching chats, if using the cancel approach
+- Prevent message chunks from being appended to the wrong conversation
+- Ensure the message list only renders messages belonging to the currently selected conversation
+- Preserve markdown/code rendering
+- Preserve normal streaming UX
+- Work on desktop and mobile
+
+Also keep these existing UX requirements:
+- Add action buttons under every assistant reply: Copy, Like, Dislike, Regenerate
+- Do not include Share
+- Add Copy button to code blocks
+- Show brief “Copied” feedback
+- Fix auto-scroll so it only auto-scrolls when the user is near the bottom
+- If the user scrolls up, pause auto-scroll
+- Show a floating “Jump to latest” button when new content arrives and the user is away from the bottom
+
+Final result:
+- No reply leakage across chats
+- Switching chats is safe during streaming
+- Each chat keeps its own message state
+- Response actions work on every assistant message
+- Auto-scroll behavior is correct
+- Production-ready implementation

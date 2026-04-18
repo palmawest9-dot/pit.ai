@@ -1021,7 +1021,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
   });
 
   const updateConversation = useUpdateAnthropicConversation();
-  const { sendMessage, stopStreaming, isStreaming, streamedContent } = useChatStream(conversationId);
+  const { sendMessage, stopStreaming, isStreaming, streamedContent, streamingForConvId } = useChatStream(conversationId);
 
   // Auto-send pending message from welcome screen (keyed per conversation ID to allow repeat flows)
   useEffect(() => {
@@ -1092,7 +1092,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
 
   // Regenerate: resend the last user message
   const handleRegenerate = useCallback(() => {
-    if (!messages || isStreaming) return;
+    if (!messages || (isStreaming && streamingForConvId === conversationId)) return;
     const lastUser = [...messages].reverse().find((m) => m.role === "user");
     if (lastUser?.content) {
       // Scroll to bottom and kick off streaming
@@ -1167,7 +1167,8 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
 
   const handleSend = () => {
     const hasContent = input.trim() || attachedFile;
-    if (!hasContent || isStreaming || !conversationId) return;
+    const thisConvStreaming = isStreaming && streamingForConvId === conversationId;
+    if (!hasContent || thisConvStreaming || !conversationId) return;
     const content = input;
     const file = attachedFile;
     setInput("");
@@ -1457,8 +1458,8 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
               ))
             )}
 
-            {/* Streaming bubble */}
-            {isStreaming && (
+            {/* Streaming bubble — only shown for the conversation that owns the active stream */}
+            {isStreaming && streamingForConvId === conversationId && (
               <div className="flex gap-3 justify-start msg-enter">
                 <div
                   className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center mt-0.5"
@@ -1608,7 +1609,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
               }}
             />
 
-            {isStreaming ? (
+            {isStreaming && streamingForConvId === conversationId ? (
               <button
                 type="button"
                 onClick={stopStreaming}
