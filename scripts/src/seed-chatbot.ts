@@ -14,21 +14,25 @@ const pool = new Pool({ connectionString: dbUrl });
 async function seed() {
   const client = await pool.connect();
   try {
-    // Find the Anthropic provider
+    // Prefer Anthropic, but fall back to any other active provider
     const providerRes = await client.query(
-      `SELECT id FROM ai_providers WHERE provider_name = 'anthropic' LIMIT 1`,
+      `SELECT id, provider_name, default_model
+       FROM ai_providers
+       WHERE is_active = true
+       ORDER BY CASE WHEN provider_name = 'anthropic' THEN 0 ELSE 1 END, created_at ASC
+       LIMIT 1`,
     );
 
     if (providerRes.rows.length === 0) {
       console.warn(
-        "  [SKIP] Anthropic provider not found in ai_providers table.\n" +
+        "  [SKIP] No active providers found in ai_providers table.\n" +
         "         Run 'pnpm --filter @workspace/scripts seed-providers' first to seed the providers.",
       );
       return;
     }
 
-    const providerId = providerRes.rows[0].id;
-    console.log(`  [INFO] Using Anthropic provider id=${providerId}`);
+    const { id: providerId, provider_name: providerName, default_model: defaultModel } = providerRes.rows[0];
+    console.log(`  [INFO] Using provider '${providerName}' (id=${providerId}), model='${defaultModel}'`);
 
     const res = await client.query(
       `INSERT INTO chatbots_config
@@ -42,7 +46,7 @@ async function seed() {
         "Pit AI",
         "pit-ai",
         providerId,
-        "claude-sonnet-4-6",
+        defaultModel,
         DEFAULT_SYSTEM_PROMPT,
         DEFAULT_WELCOME_MESSAGE,
         0.7,
