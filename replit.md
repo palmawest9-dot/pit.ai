@@ -90,6 +90,30 @@ The server starts without most of these (logs warnings), except `PORT` and optio
 
 ---
 
+## Admin Panel (/admin2)
+
+The admin dashboard at `/admin2/*` in `artifacts/claude-bot` is a separate React SPA gated by `AdminGuard`.
+
+### Architecture notes
+- **Auth guard endpoint**: `AdminGuard` calls `GET /api/admin2/me` (not `/api/me`). This returns `{ adminUserId, role, userId, email }` and drives access control in the frontend.
+- **Role hierarchy**: `viewer` → `editor` → `superadmin`. Role checks are enforced server-side via `requireAdmin(minRole)` middleware on every `/api/admin2/*` route.
+- **Sub-routes**: Providers and Chatbots have URL-driven modal states — navigating to `/admin2/providers/new` or `/admin2/providers/:id` opens the create/edit dialog and closes it on cancel/save.
+- **Data flow**: All admin data fetching uses React Query + typed wrappers in `artifacts/claude-bot/src/lib/admin-api.ts`.
+- **Shared components**: `StatusBadge`, `MaskedKey`, `FormSection`, `Pagination`, `ConfirmDialog` are in `artifacts/claude-bot/src/components/admin2/`.
+
+### Pages
+| Route | Page |
+|---|---|
+| `/admin2` | Dashboard (stats cards) |
+| `/admin2/providers` | AI Provider CRUD, API key management |
+| `/admin2/chatbots` | Chatbot config CRUD (all DB fields inc. domains, widget theme) |
+| `/admin2/settings` | App settings grouped by prefix |
+| `/admin2/admin-users` | Admin user management (email-based add, role change) |
+| `/admin2/logs` | Audit + usage logs with filters |
+| `/admin2/test-console` | Live prompt test against any provider/chatbot |
+
+---
+
 ## DB Schema
 
 Key tables in `lib/db/src/schema/index.ts`:
