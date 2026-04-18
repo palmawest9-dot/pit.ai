@@ -138,7 +138,12 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
   const fallbackHealth = useProviderHealth(form.fallbackProviderId ? Number(form.fallbackProviderId) : null);
 
   const handleProviderChange = (key: "providerId" | "fallbackProviderId", value: string) => {
-    setForm(f => ({ ...f, [key]: value }));
+    if (key === "providerId") {
+      const selected = providers.find(p => String(p.id) === value);
+      setForm(f => ({ ...f, [key]: value, ...(selected?.defaultModel ? { model: selected.defaultModel } : {}) }));
+    } else {
+      setForm(f => ({ ...f, [key]: value }));
+    }
   };
 
   const inp = (label: string, key: keyof FormState, type = "text", ph = "") => (
