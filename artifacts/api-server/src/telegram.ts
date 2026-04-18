@@ -858,7 +858,7 @@ export function startTelegramBot() {
             image_url: { url: `data:image/jpeg;base64,${photoBase64}` },
           },
         ];
-        if (caption) imageContent.push({ type: "text", text: caption });
+        imageContent.push({ type: "text", text: caption || "What do you see? Take any relevant actions." });
 
         const response = await openrouterClient.chat.completions.create({
           model: conv.model,
