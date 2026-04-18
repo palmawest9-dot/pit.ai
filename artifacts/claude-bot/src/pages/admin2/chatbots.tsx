@@ -277,8 +277,26 @@ export default function ChatbotsPage({ me: _me, initialEditing }: ChatbotsPagePr
   const [delPending, setDelPending] = useState(false);
   const [toggling, setToggling] = useState<number | null>(null);
   const [duplicating, setDuplicating] = useState<number | null>(null);
+  const [providerHealth, setProviderHealth] = useState<Record<number, HealthStatus>>({});
+  const healthCheckedRef = useRef(false);
 
   const providerMap = Object.fromEntries(providers.map(p => [p.id, p.label]));
+
+  useEffect(() => {
+    if (!providers.length || healthCheckedRef.current) return;
+    healthCheckedRef.current = true;
+    const init: Record<number, HealthStatus> = {};
+    providers.forEach(p => { init[p.id] = { loading: true }; });
+    setProviderHealth(init);
+    providers.forEach(async (p) => {
+      try {
+        const res = await adminApi.providers.test(p.id);
+        setProviderHealth(prev => ({ ...prev, [p.id]: { loading: false, ok: res.ok, error: res.error } }));
+      } catch (e) {
+        setProviderHealth(prev => ({ ...prev, [p.id]: { loading: false, ok: false, error: e instanceof Error ? e.message : "Failed" } }));
+      }
+    });
+  }, [providers]);
 
   useEffect(() => {
     if (!initialEditing || !chatbots) return;
@@ -402,7 +420,17 @@ export default function ChatbotsPage({ me: _me, initialEditing }: ChatbotsPagePr
                     <td className="px-4 py-3 font-medium text-white/90">{c.name}</td>
                     <td className="px-4 py-3 text-white/40 font-mono text-xs">{c.slug}</td>
                     <td className="px-4 py-3">
-                      <div className="text-xs text-white/50">{c.providerId ? (providerMap[c.providerId] ?? `#${c.providerId}`) : "—"}</div>
+                      <div className="flex items-center gap-1.5 text-xs text-white/50">
+                        {c.providerId && (() => {
+                          const h = providerHealth[c.providerId];
+                          if (!h) return <span className="w-2 h-2 rounded-full bg-white/20 flex-shrink-0" title="Not checked" />;
+                          if (h.loading) return <Loader2 className="w-2.5 h-2.5 text-white/30 animate-spin flex-shrink-0" />;
+                          return h.ok
+                            ? <span className="w-2 h-2 rounded-full bg-emerald-400 flex-shrink-0" title="Provider reachable" />
+                            : <span className="w-2 h-2 rounded-full bg-red-400 flex-shrink-0" title={h.error ?? "Provider unreachable"} />;
+                        })()}
+                        {c.providerId ? (providerMap[c.providerId] ?? `#${c.providerId}`) : "—"}
+                      </div>
                       <div className="text-[11px] text-white/30 font-mono">{c.model || "—"}</div>
                     </td>
                     <td className="px-4 py-3 text-xs text-white/40 font-mono">
