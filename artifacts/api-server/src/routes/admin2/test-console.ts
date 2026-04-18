@@ -130,7 +130,16 @@ router.post("/", requireAdmin("editor"), async (req, res) => {
     res.json({ ok: true, response: content, latencyMs, tokens });
   } catch (err: unknown) {
     const latencyMs = Date.now() - startMs;
-    res.json({ ok: false, latencyMs, error: errorMessage(err) });
+    const errMsg = errorMessage(err);
+    await logAudit({
+      adminUserId: req.adminUserId ?? null,
+      action: "test_console",
+      entityType: "provider",
+      entityId: provider?.id ?? null,
+      metadata: { ok: false, latencyMs, error: errMsg },
+      req,
+    });
+    res.json({ ok: false, latencyMs, error: errMsg });
   }
 });
 

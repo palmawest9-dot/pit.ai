@@ -147,6 +147,14 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
     res.json({ ok: response.ok, status: response.status, url: testUrl });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Connection failed";
+    await logAudit({
+      adminUserId: req.adminUserId ?? null,
+      action: "test_connection",
+      entityType: "ai_provider",
+      entityId: id,
+      metadata: { ok: false, error: msg },
+      req,
+    });
     res.json({ ok: false, error: msg });
   }
 });
