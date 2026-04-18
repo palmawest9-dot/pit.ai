@@ -818,7 +818,7 @@ export function startTelegramBot() {
             systemPrompt,
             bot,
             chatId,
-            userText: caption,
+            userText: caption || "What do you see? Take any relevant actions.",
             maxTokens: chatbotMaxTokens,
           });
         } finally {
