@@ -123,3 +123,4 @@ Key tables in `lib/db/src/schema/index.ts`:
 - `settings` — per-user system prompt / model preferences
 - `telegramLinks` — links Telegram chat IDs to user accounts
 - `reminders` — scheduled reminder tasks (for future Task #4)
+- `ai_providers` — AI provider config including `defaultModel` (string) and `models` (JSON string array of supported models shown in chatbot combobox)

@@ -15,6 +15,7 @@ const CreateProviderSchema = z.object({
   baseUrl: z.string().url(),
   apiKey: z.string().min(1).optional(),
   defaultModel: z.string().max(128).default(""),
+  models: z.array(z.string().max(128)).default([]),
   isActive: z.boolean().default(true),
   notes: z.string().max(2000).default(""),
 });

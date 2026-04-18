@@ -15,6 +15,7 @@ export interface Provider {
   label: string;
   baseUrl: string;
   defaultModel: string;
+  models: string[];
   isActive: boolean;
   notes: string;
   apiKeyMasked: string | null;

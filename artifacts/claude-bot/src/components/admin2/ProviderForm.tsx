@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Loader2, Eye, EyeOff } from "lucide-react";
+import { Loader2, Eye, EyeOff, X } from "lucide-react";
 import { adminApi, type Provider } from "@/lib/admin-api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -11,14 +11,50 @@ export type FormState = {
   label: string;
   baseUrl: string;
   defaultModel: string;
+  models: string[];
   isActive: boolean;
   notes: string;
   apiKey: string;
 };
 
 export const EMPTY_FORM: FormState = {
-  providerName: "", label: "", baseUrl: "", defaultModel: "", isActive: true, notes: "", apiKey: "",
+  providerName: "", label: "", baseUrl: "", defaultModel: "", models: [], isActive: true, notes: "", apiKey: "",
 };
+
+function ModelListEditor({ models, onChange }: { models: string[]; onChange: (m: string[]) => void }) {
+  const [input, setInput] = useState("");
+  const add = () => {
+    const v = input.trim();
+    if (!v || models.includes(v)) return;
+    onChange([...models, v]);
+    setInput("");
+  };
+  return (
+    <div>
+      <div className="flex flex-wrap gap-1.5 mb-2 min-h-[24px]">
+        {models.map((m) => (
+          <span key={m} className="inline-flex items-center gap-1 text-xs bg-violet-500/15 text-violet-300 border border-violet-500/25 px-2 py-0.5 rounded-full font-mono">
+            {m}
+            <button type="button" onClick={() => onChange(models.filter(x => x !== m))} className="hover:text-white ml-0.5">
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <input
+          placeholder="gpt-4o-mini"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } }}
+          className="flex-1 bg-white/[0.04] border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50 font-mono"
+        />
+        <Button variant="outline" size="sm" onClick={add} type="button" className="border-white/20 text-white/60">Add</Button>
+      </div>
+      <p className="text-[11px] text-white/25 mt-1">Press Enter or comma to add. These populate the model dropdown in chatbot config.</p>
+    </div>
+  );
+}
 
 export function ProviderFormFields({ initial, onSave, onCancel, saving }: {
   initial?: Provider;
@@ -31,6 +67,7 @@ export function ProviderFormFields({ initial, onSave, onCancel, saving }: {
     label:        initial.label,
     baseUrl:      initial.baseUrl,
     defaultModel: initial.defaultModel,
+    models:       Array.isArray(initial.models) ? initial.models : [],
     isActive:     initial.isActive,
     notes:        initial.notes,
     apiKey:       "",
@@ -51,13 +88,21 @@ export function ProviderFormFields({ initial, onSave, onCancel, saving }: {
   );
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 max-h-[75vh] overflow-y-auto pr-1">
       <div className="grid grid-cols-2 gap-3">
         {inp("Provider Name", "providerName", "openai")}
         {inp("Display Label", "label", "OpenAI")}
       </div>
       {inp("Base URL", "baseUrl", "https://api.openai.com/v1", "url")}
       {inp("Default Model", "defaultModel", "gpt-4o-mini")}
+
+      <div>
+        <label className="block text-xs text-white/50 mb-1">Supported Models</label>
+        <ModelListEditor
+          models={form.models}
+          onChange={(m) => setForm(f => ({ ...f, models: m }))}
+        />
+      </div>
 
       <div>
         <label className="block text-xs text-white/50 mb-1">API Key</label>

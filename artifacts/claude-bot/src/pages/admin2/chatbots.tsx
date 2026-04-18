@@ -137,6 +137,9 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
   const primaryHealth = useProviderHealth(form.providerId ? Number(form.providerId) : null);
   const fallbackHealth = useProviderHealth(form.fallbackProviderId ? Number(form.fallbackProviderId) : null);
 
+  const selectedProvider = providers.find(p => String(p.id) === form.providerId);
+  const availableModels: string[] = Array.isArray(selectedProvider?.models) ? selectedProvider.models : [];
+
   const handleProviderChange = (key: "providerId" | "fallbackProviderId", value: string) => {
     if (key === "providerId") {
       const selected = providers.find(p => String(p.id) === value);
@@ -205,7 +208,22 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
             </div>
           </div>
         </div>
-        {inp("Model", "model", "text", "gpt-4o-mini")}
+        <div>
+          <label className="block text-xs text-white/50 mb-1">Model</label>
+          <input
+            list="chatbot-model-list"
+            placeholder={availableModels.length ? "Select or type a model…" : "gpt-4o-mini"}
+            className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50"
+            value={form.model}
+            onChange={(e) => setForm(f => ({ ...f, model: e.target.value }))}
+          />
+          <datalist id="chatbot-model-list">
+            {availableModels.map(m => <option key={m} value={m} />)}
+          </datalist>
+          {availableModels.length === 0 && form.providerId && (
+            <p className="text-[11px] text-white/25 mt-1">No models configured for this provider yet. Type any model name.</p>
+          )}
+        </div>
         <div>
           <label className="block text-xs text-white/50 mb-1">System Prompt</label>
           <textarea className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50 resize-none"

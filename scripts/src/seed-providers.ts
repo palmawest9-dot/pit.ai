@@ -31,6 +31,7 @@ interface ProviderSeed {
   baseUrl: string;
   apiKeyEnvVar: string;
   defaultModel: string;
+  models: string[];
   notes: string;
 }
 
@@ -42,6 +43,14 @@ const PROVIDERS: ProviderSeed[] = [
       (process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ?? "https://api.anthropic.com/v1").replace(/\/$/, ""),
     apiKeyEnvVar: "AI_INTEGRATIONS_ANTHROPIC_API_KEY",
     defaultModel: "claude-sonnet-4-6",
+    models: [
+      "claude-opus-4-5",
+      "claude-sonnet-4-6",
+      "claude-haiku-3-5",
+      "claude-3-5-sonnet-20241022",
+      "claude-3-5-haiku-20241022",
+      "claude-3-opus-20240229",
+    ],
     notes: "Anthropic Claude models via Replit AI Integrations proxy",
   },
   {
@@ -51,6 +60,16 @@ const PROVIDERS: ProviderSeed[] = [
       (process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, ""),
     apiKeyEnvVar: "AI_INTEGRATIONS_OPENAI_API_KEY",
     defaultModel: "gpt-4o",
+    models: [
+      "gpt-4o",
+      "gpt-4o-mini",
+      "gpt-4-turbo",
+      "gpt-4",
+      "gpt-3.5-turbo",
+      "o1",
+      "o1-mini",
+      "o3-mini",
+    ],
     notes: "OpenAI GPT models via Replit AI Integrations proxy",
   },
   {
@@ -60,6 +79,13 @@ const PROVIDERS: ProviderSeed[] = [
       (process.env.AI_INTEGRATIONS_GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/$/, ""),
     apiKeyEnvVar: "AI_INTEGRATIONS_GEMINI_API_KEY",
     defaultModel: "google/gemini-2.5-flash",
+    models: [
+      "google/gemini-2.5-flash",
+      "google/gemini-2.5-pro",
+      "google/gemini-1.5-flash",
+      "google/gemini-1.5-pro",
+      "google/gemini-1.5-flash-8b",
+    ],
     notes: "Google Gemini models via Replit AI Integrations proxy",
   },
   {
@@ -68,6 +94,17 @@ const PROVIDERS: ProviderSeed[] = [
     baseUrl: "https://openrouter.ai/api/v1",
     apiKeyEnvVar: "OPENROUTER_API_KEY",
     defaultModel: "openai/gpt-4o",
+    models: [
+      "openai/gpt-4o",
+      "openai/gpt-4o-mini",
+      "anthropic/claude-3.5-sonnet",
+      "anthropic/claude-3.5-haiku",
+      "google/gemini-2.5-flash",
+      "google/gemini-2.5-pro",
+      "meta-llama/llama-3.3-70b-instruct",
+      "mistralai/mistral-large",
+      "deepseek/deepseek-chat",
+    ],
     notes: "OpenRouter — access hundreds of models via one API key",
   },
 ];
@@ -96,11 +133,11 @@ async function seed() {
 
       const res = await client.query(
         `INSERT INTO ai_providers
-           (provider_name, label, base_url, api_key_encrypted, default_model, is_active, notes, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, true, $6, NOW(), NOW())
+           (provider_name, label, base_url, api_key_encrypted, default_model, models, is_active, notes, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6::json, true, $7, NOW(), NOW())
          ON CONFLICT (provider_name) DO NOTHING
          RETURNING id`,
-        [p.providerName, p.label, p.baseUrl, encryptedKey, p.defaultModel, p.notes],
+        [p.providerName, p.label, p.baseUrl, encryptedKey, p.defaultModel, JSON.stringify(p.models), p.notes],
       );
 
       if (res.rows.length > 0) {
