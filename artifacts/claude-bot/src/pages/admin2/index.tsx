@@ -564,10 +564,10 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
           <OpsCard loading={loading} icon={Cpu}           label="Active Providers" value={`${activeProviders} / ${providers.length}`} status={activeProviders > 0 ? "healthy" : providers.length > 0 ? "critical" : "neutral"} />
           <OpsCard loading={loading} icon={Bot}           label="Active Chatbots"  value={`${activeChatbots} / ${chatbots.length}`}   status={activeChatbots  > 0 ? "healthy" : chatbots.length  > 0 ? "warning"  : "neutral"} />
-          <OpsCard loading={loading} icon={Clock}         label="Avg Latency"      value={summary.avgLatencyMs > 0 ? `${summary.avgLatencyMs}ms` : "—"} status={summary.avgLatencyMs === 0 ? "neutral" : summary.avgLatencyMs < 1500 ? "healthy" : summary.avgLatencyMs < 3000 ? "warning" : "critical"} />
-          <OpsCard loading={loading} icon={AlertTriangle} label="Error Rate"       value={hasRealData ? summary.errorRate + "%" : "—"} status={!hasRealData ? "neutral" : summary.errorRate < 5 ? "healthy" : summary.errorRate < 15 ? "warning" : "critical"} />
-          <OpsCard loading={loading} icon={Zap}           label="Rate Limit Hits"  value={hasRealData ? String(summary.rateLimitHits) : "—"} status={!hasRealData ? "neutral" : summary.rateLimitHits === 0 ? "healthy" : summary.rateLimitHits < 5 ? "warning" : "critical"} />
-          <OpsCard loading={loading} icon={CheckCircle}   label="Requests OK"      value={hasRealData ? summary.successRate + "%" : "—"} status={!hasRealData ? "neutral" : summary.successRate >= 95 ? "healthy" : summary.successRate >= 80 ? "warning" : "critical"} />
+          <OpsCard loading={loading} icon={Clock}         label="Avg Latency"      value={summary.avgLatencyMs > 0 ? `${summary.avgLatencyMs}ms` : "0ms"} status={summary.avgLatencyMs === 0 ? "neutral" : summary.avgLatencyMs < 1500 ? "healthy" : summary.avgLatencyMs < 3000 ? "warning" : "critical"} />
+          <OpsCard loading={loading} icon={AlertTriangle} label="Error Rate"       value={summary.errorRate + "%"} status={!hasRealData ? "neutral" : summary.errorRate < 5 ? "healthy" : summary.errorRate < 15 ? "warning" : "critical"} />
+          <OpsCard loading={loading} icon={Zap}           label="Rate Limit Hits"  value={String(summary.rateLimitHits)} status={!hasRealData ? "neutral" : summary.rateLimitHits === 0 ? "healthy" : summary.rateLimitHits < 5 ? "warning" : "critical"} />
+          <OpsCard loading={loading} icon={CheckCircle}   label="Requests OK"      value={summary.successRate + "%"} status={!hasRealData ? "neutral" : summary.successRate >= 95 ? "healthy" : summary.successRate >= 80 ? "warning" : "critical"} />
         </div>
 
         {/* ── prompt efficiency panel ───────────────────────────────── */}
