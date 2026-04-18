@@ -1,0 +1,157 @@
+const BASE = "/api/admin2";
+
+export type AdminRole = "superadmin" | "editor" | "viewer";
+
+export interface AdminMe {
+  adminUserId: number;
+  role: AdminRole;
+  userId: number;
+  email: string;
+}
+
+export interface Provider {
+  id: number;
+  providerName: string;
+  label: string;
+  baseUrl: string;
+  defaultModel: string;
+  isActive: boolean;
+  notes: string;
+  apiKeyMasked: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Chatbot {
+  id: number;
+  name: string;
+  slug: string;
+  providerId: number | null;
+  model: string;
+  systemPrompt: string | null;
+  isActive: boolean;
+  temperature: number | null;
+  topP: number | null;
+  maxTokens: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminUser {
+  id: number;
+  userId: number;
+  role: AdminRole;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  email?: string;
+}
+
+export interface AuditLog {
+  id: number;
+  adminUserId: number | null;
+  action: string;
+  entityType: string | null;
+  entityId: string | number | null;
+  metadata: unknown;
+  ipAddress: string | null;
+  createdAt: string;
+}
+
+export interface UsageLog {
+  id: number;
+  chatbotId: number | null;
+  providerId: number | null;
+  userId: number | null;
+  status: string;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  latencyMs: number | null;
+  createdAt: string;
+}
+
+export interface PagedResult<T> {
+  page: number;
+  pageSize: number;
+  data: T[];
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", ...init?.headers },
+    ...init,
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error((body as { error?: string }).error ?? `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const adminApi = {
+  me: () => request<AdminMe>("/me"),
+
+  providers: {
+    list: () => request<Provider[]>("/providers"),
+    get: (id: number) => request<Provider>(`/providers/${id}`),
+    create: (body: Partial<Provider> & { apiKey?: string }) =>
+      request<Provider>("/providers", { method: "POST", body: JSON.stringify(body) }),
+    update: (id: number, body: Partial<Provider> & { apiKey?: string }) =>
+      request<Provider>(`/providers/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+    delete: (id: number) => request<void>(`/providers/${id}`, { method: "DELETE" }),
+    test: (id: number) => request<{ ok: boolean; status?: number; error?: string }>(`/providers/${id}/test`, { method: "POST" }),
+    rotate: (id: number, newApiKey: string) =>
+      request<{ ok: boolean; apiKeyMasked: string }>(`/providers/${id}/rotate`, {
+        method: "POST", body: JSON.stringify({ newApiKey }),
+      }),
+    toggle: (id: number) => request<Provider>(`/providers/${id}/toggle`, { method: "POST" }),
+  },
+
+  chatbots: {
+    list: () => request<Chatbot[]>("/chatbots"),
+    get: (id: number) => request<Chatbot>(`/chatbots/${id}`),
+    create: (body: Partial<Chatbot>) =>
+      request<Chatbot>("/chatbots", { method: "POST", body: JSON.stringify(body) }),
+    update: (id: number, body: Partial<Chatbot>) =>
+      request<Chatbot>(`/chatbots/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+    delete: (id: number) => request<void>(`/chatbots/${id}`, { method: "DELETE" }),
+    duplicate: (id: number) => request<Chatbot>(`/chatbots/${id}/duplicate`, { method: "POST" }),
+    toggle: (id: number) => request<Chatbot>(`/chatbots/${id}/toggle`, { method: "POST" }),
+  },
+
+  settings: {
+    list: () => request<Record<string, unknown>>("/settings"),
+    set: (key: string, value: unknown) =>
+      request<{ key: string; value: unknown }>(`/settings/${key}`, {
+        method: "PUT", body: JSON.stringify({ value }),
+      }),
+    delete: (key: string) => request<void>(`/settings/${key}`, { method: "DELETE" }),
+  },
+
+  adminUsers: {
+    list: () => request<AdminUser[]>("/admin-users"),
+    add: (userId: number, role: AdminRole) =>
+      request<AdminUser>("/admin-users", { method: "POST", body: JSON.stringify({ userId, role }) }),
+    updateRole: (id: number, role: AdminRole) =>
+      request<AdminUser>(`/admin-users/${id}/role`, { method: "PATCH", body: JSON.stringify({ role }) }),
+    deactivate: (id: number) =>
+      request<AdminUser>(`/admin-users/${id}/deactivate`, { method: "POST" }),
+  },
+
+  logs: {
+    audit: (params: { page?: number; action?: string; entityType?: string; adminUserId?: number; from?: string; to?: string }) =>
+      request<PagedResult<AuditLog>>("/logs/audit?" + new URLSearchParams(
+        Object.fromEntries(Object.entries(params).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]))
+      )),
+    usage: (params: { page?: number; status?: string; chatbotId?: number; providerId?: number; from?: string; to?: string }) =>
+      request<PagedResult<UsageLog>>("/logs/usage?" + new URLSearchParams(
+        Object.fromEntries(Object.entries(params).filter(([, v]) => v != null).map(([k, v]) => [k, String(v)]))
+      )),
+  },
+
+  testConsole: (body: { providerId?: number; chatbotId?: number; prompt: string }) =>
+    request<{ ok: boolean; response?: string; latencyMs: number; tokens?: { input: number | null; output: number | null; total: number | null }; error?: string }>(
+      "/test-console", { method: "POST", body: JSON.stringify(body) }
+    ),
+};

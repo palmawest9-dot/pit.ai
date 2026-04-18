@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { adminRateLimit } from "../../lib/admin-rate-limit";
+import { requireAdmin } from "../../middlewares/require-admin";
 import providersRouter from "./providers";
 import chatbotsRouter from "./chatbots";
 import settingsRouter from "./settings";
@@ -16,6 +17,16 @@ router.use((req, res, next) => {
     return mutationLimiter(req, res, next);
   }
   next();
+});
+
+// GET /api/admin2/me — returns current admin identity (role, email)
+router.get("/admin2/me", requireAdmin(), (req, res) => {
+  res.json({
+    adminUserId: req.adminUserId,
+    role: req.adminRole,
+    userId: req.userId,
+    email: req.userEmail,
+  });
 });
 
 router.use("/admin2/providers", providersRouter);

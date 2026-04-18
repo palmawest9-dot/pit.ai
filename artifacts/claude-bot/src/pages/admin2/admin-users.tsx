@@ -1,0 +1,205 @@
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Plus, UserX, ChevronDown, Loader2 } from "lucide-react";
+import { adminApi, type AdminUser, type AdminRole, type AdminMe } from "@/lib/admin-api";
+import { ConfirmDialog } from "@/components/admin2/ConfirmDialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+
+const ROLES: AdminRole[] = ["viewer", "editor", "superadmin"];
+const ROLE_COLORS: Record<AdminRole, string> = {
+  superadmin: "text-amber-400 bg-amber-500/10 border-amber-500/30",
+  editor: "text-blue-400 bg-blue-500/10 border-blue-500/30",
+  viewer: "text-white/40 bg-white/5 border-white/10",
+};
+
+function RoleBadge({ role }: { role: AdminRole }) {
+  return (
+    <span className={`inline-flex text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded border ${ROLE_COLORS[role]}`}>
+      {role}
+    </span>
+  );
+}
+
+export default function AdminUsersPage({ me }: { me: AdminMe }) {
+  const qc = useQueryClient();
+  const { data: users, isLoading } = useQuery({ queryKey: ["admin2", "admin-users"], queryFn: adminApi.adminUsers.list });
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [addUserId, setAddUserId] = useState("");
+  const [addRole, setAddRole] = useState<AdminRole>("viewer");
+  const [addSaving, setAddSaving] = useState(false);
+  const [deactivating, setDeactivating] = useState<AdminUser | null>(null);
+  const [deactPending, setDeactPending] = useState(false);
+  const [roleChanging, setRoleChanging] = useState<number | null>(null);
+
+  const isSuperadmin = me.role === "superadmin";
+
+  const handleAdd = async () => {
+    const uid = Number(addUserId);
+    if (!Number.isFinite(uid) || uid <= 0) { toast.error("Enter a valid user ID"); return; }
+    setAddSaving(true);
+    try {
+      await adminApi.adminUsers.add(uid, addRole);
+      await qc.invalidateQueries({ queryKey: ["admin2", "admin-users"] });
+      toast.success("Admin user added");
+      setAddOpen(false);
+      setAddUserId("");
+      setAddRole("viewer");
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); }
+    finally { setAddSaving(false); }
+  };
+
+  const handleRoleChange = async (user: AdminUser, role: AdminRole) => {
+    setRoleChanging(user.id);
+    try {
+      await adminApi.adminUsers.updateRole(user.id, role);
+      await qc.invalidateQueries({ queryKey: ["admin2", "admin-users"] });
+      toast.success("Role updated");
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); }
+    finally { setRoleChanging(null); }
+  };
+
+  const handleDeactivate = async () => {
+    if (!deactivating) return;
+    setDeactPending(true);
+    try {
+      await adminApi.adminUsers.deactivate(deactivating.id);
+      await qc.invalidateQueries({ queryKey: ["admin2", "admin-users"] });
+      toast.success("Admin access revoked");
+      setDeactivating(null);
+    } catch (e) { toast.error(e instanceof Error ? e.message : "Failed"); }
+    finally { setDeactPending(false); }
+  };
+
+  return (
+    <div className="p-6 max-w-4xl mx-auto">
+      <div className="flex items-center justify-between mb-5">
+        <div>
+          <h1 className="text-xl font-semibold text-white">Admin Users</h1>
+          <p className="text-sm text-white/40 mt-0.5">{users?.length ?? 0} admins</p>
+        </div>
+        {isSuperadmin && (
+          <Button size="sm" onClick={() => setAddOpen(true)}><Plus className="w-4 h-4 mr-1" />Add Admin</Button>
+        )}
+      </div>
+
+      <div className="rounded-xl overflow-hidden" style={{ background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.07)" }}>
+        {isLoading ? (
+          <div className="p-4 space-y-3">{Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-12 rounded-lg" />)}</div>
+        ) : !users?.length ? (
+          <p className="text-center text-white/30 text-sm py-12">No admin users.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-white/[0.06] text-[11px] uppercase tracking-wider text-white/30">
+                  <th className="text-left px-4 py-3 font-medium">User ID</th>
+                  <th className="text-left px-4 py-3 font-medium">Role</th>
+                  <th className="text-left px-4 py-3 font-medium">Status</th>
+                  <th className="text-left px-4 py-3 font-medium">Added</th>
+                  {isSuperadmin && <th className="text-right px-4 py-3 font-medium">Actions</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.04]">
+                {users.map((u) => {
+                  const isMe = u.id === me.adminUserId;
+                  return (
+                    <tr key={u.id} className="hover:bg-white/[0.02]">
+                      <td className="px-4 py-3">
+                        <div className="font-mono text-white/70 text-xs">user #{u.userId}</div>
+                        {isMe && <div className="text-[10px] text-violet-400">You</div>}
+                      </td>
+                      <td className="px-4 py-3">
+                        {isSuperadmin && !isMe ? (
+                          <div className="relative inline-block">
+                            <select
+                              className="appearance-none bg-white/[0.04] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white pr-6 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                              value={u.role}
+                              onChange={(e) => handleRoleChange(u, e.target.value as AdminRole)}
+                              disabled={roleChanging === u.id}
+                            >
+                              {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
+                            </select>
+                            <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-white/30 pointer-events-none" />
+                          </div>
+                        ) : (
+                          <RoleBadge role={u.role} />
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full ${u.isActive ? "text-green-400 bg-green-500/10" : "text-red-400 bg-red-500/10"}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${u.isActive ? "bg-green-400" : "bg-red-400"}`} />
+                          {u.isActive ? "Active" : "Revoked"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-white/35">
+                        {new Date(u.createdAt).toLocaleDateString()}
+                      </td>
+                      {isSuperadmin && (
+                        <td className="px-4 py-3">
+                          <div className="flex justify-end">
+                            {!isMe && u.isActive && (
+                              <button onClick={() => setDeactivating(u)} title="Revoke access"
+                                className="p-1.5 rounded-lg text-white/30 hover:text-red-400 hover:bg-red-500/10 transition-colors">
+                                <UserX className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Add admin dialog */}
+      <Dialog open={addOpen} onOpenChange={(v) => { if (!v) setAddOpen(false); }}>
+        <DialogContent className="max-w-sm bg-[hsl(240_15%_8%)] border-white/[0.12] text-white">
+          <DialogHeader>
+            <DialogTitle className="text-white">Add Admin User</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 mt-1">
+            <p className="text-xs text-white/50">Enter the user ID of an existing active user.</p>
+            <div>
+              <label className="block text-xs text-white/50 mb-1">User ID</label>
+              <input type="number" placeholder="7"
+                className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50"
+                value={addUserId} onChange={(e) => setAddUserId(e.target.value)} />
+            </div>
+            <div>
+              <label className="block text-xs text-white/50 mb-1">Role</label>
+              <select className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
+                value={addRole} onChange={(e) => setAddRole(e.target.value as AdminRole)}>
+                {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
+              </select>
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setAddOpen(false)} disabled={addSaving} className="border-white/20 text-white/70">Cancel</Button>
+            <Button size="sm" onClick={handleAdd} disabled={addSaving}>
+              {addSaving && <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />}
+              Add
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!deactivating}
+        title={`Revoke admin access for user #${deactivating?.userId}?`}
+        description="They will no longer be able to access the admin panel."
+        confirmLabel="Revoke"
+        loading={deactPending}
+        onConfirm={handleDeactivate}
+        onCancel={() => setDeactivating(null)}
+      />
+    </div>
+  );
+}

@@ -2,6 +2,7 @@ import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { Toaster } from "@/components/ui/toaster";
+import { Toaster as SonnerToaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/not-found";
 import Home from "@/pages/home";
@@ -10,6 +11,16 @@ import StatsPage from "@/pages/stats";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { AuthModalProvider } from "@/lib/auth-modal-context";
 import { AuthModal } from "@/components/auth-modal";
+import { AdminGuard } from "@/components/admin2/AdminGuard";
+import { AdminLayout } from "@/components/admin2/AdminLayout";
+import AdminDashboard from "@/pages/admin2/index";
+import ProvidersPage from "@/pages/admin2/providers";
+import ChatbotsPage from "@/pages/admin2/chatbots";
+import SettingsPage from "@/pages/admin2/settings";
+import AdminUsersPage from "@/pages/admin2/admin-users";
+import LogsPage from "@/pages/admin2/logs";
+import TestConsolePage from "@/pages/admin2/test-console";
+import type { AdminMe } from "@/lib/admin-api";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -18,6 +29,26 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+function Admin2App() {
+  return (
+    <AdminGuard>
+      {(me: AdminMe) => (
+        <AdminLayout me={me}>
+          <Switch>
+            <Route path="/admin2/providers" component={() => <ProvidersPage me={me} />} />
+            <Route path="/admin2/chatbots" component={() => <ChatbotsPage me={me} />} />
+            <Route path="/admin2/settings" component={() => <SettingsPage me={me} />} />
+            <Route path="/admin2/admin-users" component={() => <AdminUsersPage me={me} />} />
+            <Route path="/admin2/logs" component={() => <LogsPage me={me} />} />
+            <Route path="/admin2/test-console" component={() => <TestConsolePage me={me} />} />
+            <Route component={() => <AdminDashboard me={me} />} />
+          </Switch>
+        </AdminLayout>
+      )}
+    </AdminGuard>
+  );
+}
 
 function Router() {
   return (
@@ -28,6 +59,8 @@ function Router() {
       <Route path="/c/:id" component={Home} />
       <Route path="/admin" component={AdminPage} />
       <Route path="/stats" component={StatsPage} />
+      <Route path="/admin2" component={Admin2App} />
+      <Route path="/admin2/:rest*" component={Admin2App} />
       <Route component={NotFound} />
     </Switch>
   );
@@ -36,9 +69,6 @@ function Router() {
 function AuthGate() {
   const { status } = useAuth();
 
-  // Only block on the very first auth check so we don't flash the wrong UI.
-  // Guests (status === "unauthenticated") get the full app — sign-in is
-  // gated per-action via the AuthModal.
   if (status === "loading") {
     return (
       <div
@@ -64,6 +94,7 @@ function App() {
             </WouterRouter>
             <AuthModal />
             <Toaster />
+            <SonnerToaster />
           </AuthModalProvider>
         </AuthProvider>
       </TooltipProvider>
