@@ -115,7 +115,7 @@ export default function ProvidersPage({ me: _me, initialEditing }: ProvidersPage
           <h1 className="text-xl font-semibold text-white">AI Providers</h1>
           <p className="text-sm text-white/40 mt-0.5">{providers?.length ?? 0} configured</p>
         </div>
-        <Button size="sm" onClick={() => setLocation("/admin2/providers/new")}>
+        <Button size="sm" onClick={() => setEditing("new")}>
           <Plus className="w-4 h-4 mr-1" />New Provider
         </Button>
       </div>
@@ -189,7 +189,7 @@ export default function ProvidersPage({ me: _me, initialEditing }: ProvidersPage
                             className="p-1.5 rounded-lg text-white/40 hover:text-violet-400 hover:bg-violet-500/10 transition-colors">
                             <RotateCcw className="w-3.5 h-3.5" />
                           </button>
-                          <button onClick={() => setLocation(`/admin2/providers/${p.id}`)} title="Edit"
+                          <button onClick={() => setEditing(p)} title="Edit"
                             className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/[0.06] transition-colors">
                             <Pencil className="w-3.5 h-3.5" />
                           </button>

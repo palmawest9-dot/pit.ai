@@ -407,7 +407,7 @@ export default function ChatbotsPage({ me: _me, initialEditing }: ChatbotsPagePr
           <h1 className="text-xl font-semibold text-white">Chatbots</h1>
           <p className="text-sm text-white/40 mt-0.5">{chatbots?.length ?? 0} configured</p>
         </div>
-        <Button size="sm" onClick={() => setLocation("/admin2/chatbots/new")}><Plus className="w-4 h-4 mr-1" />New Chatbot</Button>
+        <Button size="sm" onClick={() => setEditing("new")}><Plus className="w-4 h-4 mr-1" />New Chatbot</Button>
       </div>
 
       <div className="relative mb-4">
@@ -472,7 +472,7 @@ export default function ChatbotsPage({ me: _me, initialEditing }: ChatbotsPagePr
                           className="p-1.5 rounded-lg text-white/40 hover:text-blue-400 hover:bg-blue-500/10 transition-colors disabled:opacity-40">
                           {duplicating === c.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Copy className="w-3.5 h-3.5" />}
                         </button>
-                        <button onClick={() => setLocation(`/admin2/chatbots/${c.id}`)} title="Edit"
+                        <button onClick={() => setEditing(c)} title="Edit"
                           className="p-1.5 rounded-lg text-white/40 hover:text-white hover:bg-white/[0.06] transition-colors">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
