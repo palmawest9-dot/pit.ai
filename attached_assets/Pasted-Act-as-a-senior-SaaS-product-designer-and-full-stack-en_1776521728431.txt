@@ -1,0 +1,217 @@
+Act as a senior SaaS product designer and full-stack engineer.
+
+Build a premium dark-theme Admin Dashboard for an AI Chatbot Platform. The current app already has a left sidebar with:
+- Dashboard
+- Providers
+- Chatbots
+- Settings
+- Admin Users
+- Logs
+- Test Console
+
+Redesign and rebuild the Dashboard page only, while preserving the existing dark visual style, purple accent, and clean spacing.
+
+Primary product goal:
+This dashboard must focus on token efficiency, cost visibility, provider health, and chatbot performance. It should clearly prove whether prompt optimization is reducing token usage and API cost.
+
+Tech stack:
+- Next.js 14+
+- React
+- TypeScript
+- Tailwind CSS
+- shadcn/ui
+- Recharts
+- lucide-react icons
+
+Design direction:
+- Modern, premium, minimal SaaS admin panel
+- Dark background
+- Soft borders
+- Subtle glass / card depth
+- Strong readability
+- Responsive on desktop, tablet, mobile
+- Consistent spacing and typography
+- No clutter
+
+Top navigation:
+- Replace raw path like "/admin2" with breadcrumb: Admin / Dashboard
+- Show signed-in user only once
+- Add date range filter
+- Add provider filter
+- Add chatbot filter
+- Add model filter
+
+Dashboard content:
+
+1) Top KPI row
+Show 6 primary metric cards:
+- Total Requests Today
+- Input Tokens Today
+- Output Tokens Today
+- Avg Tokens Per Response
+- Estimated Cost Today
+- Savings vs Baseline %
+
+Each card should include:
+- label
+- main value
+- trend vs yesterday
+- small icon
+- mini sparkline or micro trend
+- tooltip explaining formula
+
+2) Secondary KPI row
+Show 6 operational cards:
+- Active Providers
+- Active Chatbots
+- Avg Latency
+- Error Rate
+- Rate Limit Hits
+- Success Rate
+
+Use colored status indicators:
+- Healthy = green
+- Warning = yellow
+- Failed = red
+
+3) Prompt Efficiency Panel (important)
+Create a featured panel titled "Prompt Efficiency".
+Include:
+- System Prompt Tokens
+- Avg User Input Tokens
+- Avg Assistant Output Tokens
+- Compression Ratio
+- Estimated Token Savings
+- Worst Performing Chatbot
+- Best Performing Chatbot
+
+Add a short insight box:
+Example:
+"Output tokens are down 32% after the new system prompt."
+"Chatbot X has the highest average output size."
+"Provider Y has the best cost-to-latency ratio."
+
+4) Charts section
+Create clean charts for:
+- Requests over time (24h / 7d)
+- Input vs Output tokens trend
+- Estimated cost trend
+- Model usage breakdown
+- Provider health overview
+- Chatbot usage comparison
+
+Chart types:
+- line chart for trends
+- stacked bar for token split
+- donut/pie for model usage
+- horizontal bar for chatbot ranking
+
+5) Tables section
+
+A. Recent Requests table
+Columns:
+- Timestamp
+- Chatbot
+- Provider
+- Model
+- Input Tokens
+- Output Tokens
+- Latency
+- Estimated Cost
+- Status
+
+Add:
+- sorting
+- search
+- pagination
+- status badge
+- row hover
+- empty state
+
+B. Recent Audit Events table
+Columns:
+- Time
+- Event Type
+- User
+- Entity
+- Action
+- Result
+
+6) Empty state UX
+When there are no providers/chatbots/data:
+Show beautiful empty states with CTA buttons:
+- Add Provider
+- Create Chatbot
+- Open Test Console
+- View Documentation
+
+Add short helper copy:
+- "No providers connected yet."
+- "Create your first chatbot to start tracking usage."
+- "Run a test request to generate analytics."
+
+7) UX improvements
+- Do not duplicate the user email in multiple places
+- Use consistent card height
+- Use subtle hover states
+- Use loading skeletons
+- Use proper empty states instead of blank boxes
+- Add tooltips for cost and savings formulas
+- Add compact mobile layout
+- Keep the interface fast and clean
+
+8) Data model / types
+Create TypeScript interfaces for:
+- Provider
+- Chatbot
+- ModelUsage
+- RequestLog
+- AuditEvent
+- DashboardSummary
+- PromptEfficiencyStats
+
+9) Calculations
+Implement derived metrics:
+- avgTokensPerResponse = total_output_tokens / total_requests
+- estimatedCost = sum(input_tokens * input_price + output_tokens * output_price)
+- savingsPercent = ((baseline_cost - current_cost) / baseline_cost) * 100
+- successRate = successful_requests / total_requests
+- errorRate = failed_requests / total_requests
+- compressionRatio = avg_output_tokens / avg_input_tokens
+
+10) Baseline logic
+Assume there is a baseline prompt configuration used before optimization.
+Show comparison between:
+- current prompt strategy
+- baseline prompt strategy
+
+11) Deliverables
+Generate:
+- full Dashboard page
+- reusable metric card component
+- chart components
+- table components
+- empty state components
+- mock data
+- clean folder structure
+- TypeScript types
+- responsive layout
+- polished UI
+
+12) Code quality
+- Production-ready structure
+- Reusable components
+- Clean naming
+- Strong typing
+- Accessible UI
+- No unnecessary code
+- No placeholder junk design
+
+Use realistic dummy data so the dashboard looks alive even before backend integration.
+
+Return:
+1. page layout
+2. component code
+3. mock data
+4. types
+5. notes for backend API integration

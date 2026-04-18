@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import {
   LayoutDashboard, Cpu, Bot, Settings2, Users, FileText,
-  Terminal, LogOut, Menu, X, ChevronRight,
+  Terminal, LogOut, Menu, X, ChevronRight, Home,
 } from "lucide-react";
 import type { AdminMe } from "@/lib/admin-api";
 import { useAuth } from "@/lib/auth-context";
@@ -136,8 +136,19 @@ export function AdminLayout({ me, children }: Props) {
           >
             <Menu className="w-5 h-5" />
           </button>
-          <span className="text-white/30 text-sm truncate hidden md:block">{loc}</span>
-          <div className="ml-auto text-xs text-white/30 hidden sm:block truncate max-w-[200px]">{me.email}</div>
+          {/* breadcrumb */}
+          <div className="hidden md:flex items-center gap-1.5 text-xs text-white/30">
+            <Home className="w-3 h-3" />
+            <ChevronRight className="w-3 h-3 opacity-40" />
+            <span className="text-white/50">Admin</span>
+            <ChevronRight className="w-3 h-3 opacity-40" />
+            <span className="text-violet-400/90">
+              {NAV.find(n => n.href === "/admin2" ? loc === "/admin2" : loc.startsWith(n.href))?.label ?? "Dashboard"}
+            </span>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <span className="text-xs text-white/30 hidden sm:block truncate max-w-[200px]">{me.email}</span>
+          </div>
         </header>
 
         {/* Page content */}
