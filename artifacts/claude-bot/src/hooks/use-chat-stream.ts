@@ -1,63 +1,56 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useReducer, useRef, useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { getGetAnthropicConversationQueryKey, getListAnthropicMessagesQueryKey } from "@workspace/api-client-react";
+import {
+  getGetAnthropicConversationQueryKey,
+  getListAnthropicMessagesQueryKey,
+} from "@workspace/api-client-react";
 import type { AnthropicMessage } from "@workspace/api-client-react";
 import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
+import { streamingStore } from "@/lib/streaming-store";
 
 export function useChatStream(conversationId: number | null) {
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [streamedContent, setStreamedContent] = useState("");
-  // Tracks which conversationId the active stream belongs to.
-  // Prevents leaked rendering when the user switches conversations mid-stream.
-  const [streamingForConvId, setStreamingForConvId] = useState<number | null>(null);
+  // useReducer-based forceUpdate so we re-render whenever the store notifies us.
+  const [, forceUpdate] = useReducer((x: number) => x + 1, 0);
 
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const lastMessageRef = useRef<{ content: string; file: File | null }>({ content: "", file: null });
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const lastMessageRef = useRef<{ content: string; file: File | null }>({
+    content: "",
+    file: null,
+  });
 
-  // Abort any active stream when the conversation changes or the component unmounts.
-  // This is the primary guard against cross-chat leakage.
+  // Subscribe to this conversation's stream events.
+  // On unmount or conversationId change, we UNSUBSCRIBE only — we never abort
+  // the underlying fetch, so streams continue in the background.
   useEffect(() => {
-    return () => {
-      const ctrl = abortControllerRef.current;
-      if (ctrl) {
-        ctrl.abort();
-        abortControllerRef.current = null;
-        // Clear streaming display immediately — the finally block in sendMessage
-        // will also run, but may be slightly delayed on abort.
-        setIsStreaming(false);
-        setStreamedContent("");
-        setStreamingForConvId(null);
-      }
-    };
+    if (!conversationId) return;
+    return streamingStore.subscribe(conversationId, forceUpdate);
   }, [conversationId]);
 
+  // Derive display state from the store for THIS conversation only.
+  const session = conversationId ? streamingStore.get(conversationId) : undefined;
+  const isStreaming = session?.isStreaming ?? false;
+  const streamedContent = session?.content ?? "";
+  // streamingForConvId is kept for API compatibility with chat-area guards.
+  const streamingForConvId: number | null = isStreaming ? conversationId : null;
+
   const stopStreaming = () => {
-    abortControllerRef.current?.abort();
+    if (conversationId) streamingStore.abort(conversationId);
   };
 
   const sendMessage = async (content: string, file: File | null = null) => {
     if (!conversationId) return;
 
-    // Capture at call-time so async closures always reference the right conversation,
-    // even if the component re-renders with a different conversationId between ticks.
+    // Capture at call-time so async closures always reference the right conversation.
     const targetConvId = conversationId;
 
     lastMessageRef.current = { content, file };
-    setIsStreaming(true);
-    setStreamedContent("");
-    setStreamingForConvId(targetConvId);
 
-    const abortController = new AbortController();
-    abortControllerRef.current = abortController;
-
-    // Optimistically insert the user's message so it shows up instantly
+    // Build optimistic user message so it shows immediately.
     const messagesKey = getListAnthropicMessagesQueryKey(targetConvId);
     await queryClient.cancelQueries({ queryKey: messagesKey });
 
-    // For image preview: create an object URL for the optimistic message
     let optimisticImageData: string | null = null;
     let optimisticImageMime: string | null = null;
     if (file && file.type.startsWith("image/")) {
@@ -90,12 +83,18 @@ export function useChatStream(conversationId: number | null) {
           ToastAction,
           {
             altText: "Retry",
-            onClick: () => sendMessage(lastMessageRef.current.content, lastMessageRef.current.file),
+            onClick: () =>
+              sendMessage(lastMessageRef.current.content, lastMessageRef.current.file),
           },
           "Retry"
         ),
       });
     };
+
+    // Register the session in the store BEFORE fetching.
+    // Any component watching targetConvId will immediately see isStreaming=true.
+    const abortController = new AbortController();
+    streamingStore.start(targetConvId, abortController);
 
     try {
       let body: BodyInit;
@@ -111,12 +110,10 @@ export function useChatStream(conversationId: number | null) {
         headers["Content-Type"] = "application/json";
       }
 
-      const response = await fetch(`/api/anthropic/conversations/${targetConvId}/messages`, {
-        method: "POST",
-        headers,
-        body,
-        signal: abortController.signal,
-      });
+      const response = await fetch(
+        `/api/anthropic/conversations/${targetConvId}/messages`,
+        { method: "POST", headers, body, signal: abortController.signal }
+      );
 
       if (!response.ok) throw new Error("Failed to send message");
       if (!response.body) throw new Error("No response body");
@@ -154,21 +151,19 @@ export function useChatStream(conversationId: number | null) {
                 break;
               } else if (data.content) {
                 accumulatedContent += data.content;
-                // Guard: only update state if this stream is still the active one
-                // (user hasn't switched conversations and triggered a new stream)
-                if (abortControllerRef.current === abortController) {
-                  setStreamedContent(accumulatedContent);
-                }
+                // Write content into the store; subscribers (any mounted component
+                // watching this convId) will re-render automatically.
+                streamingStore.append(targetConvId, accumulatedContent);
               }
             } catch {
-              // ignore parse errors for partial chunks
+              // ignore partial chunk parse errors
             }
           }
         }
       }
     } catch (error) {
       if (abortController.signal.aborted) {
-        // Aborted intentionally (stop button or conversation switch) — just sync state
+        // Stopped intentionally via Stop button — sync messages from server.
         queryClient.invalidateQueries({ queryKey: messagesKey });
         queryClient.invalidateQueries({
           queryKey: getGetAnthropicConversationQueryKey(targetConvId),
@@ -179,17 +174,9 @@ export function useChatStream(conversationId: number | null) {
         showErrorToast("Failed to send message. Check your connection and try again.");
       }
     } finally {
-      if (optimisticImageData) {
-        URL.revokeObjectURL(optimisticImageData);
-      }
-      // Only clear streaming state if this stream is still the active one.
-      // If the user switched conversations and triggered a new stream, leave that alone.
-      if (abortControllerRef.current === abortController) {
-        abortControllerRef.current = null;
-        setIsStreaming(false);
-        setStreamedContent("");
-        setStreamingForConvId(null);
-      }
+      if (optimisticImageData) URL.revokeObjectURL(optimisticImageData);
+      // Always remove the session so the UI clears the streaming bubble.
+      streamingStore.end(targetConvId);
     }
   };
 
