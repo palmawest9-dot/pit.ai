@@ -5,6 +5,9 @@ import { initAgentWs } from "./agent-ws";
 import { setBot } from "./lib/telegram-notifier";
 import { assertEncryptionKeyConfigured } from "./lib/crypto";
 import { seedAdminIfNeeded } from "./lib/seed-admin";
+import { db } from "@workspace/db";
+import { chatbotsConfig } from "@workspace/db";
+import { eq } from "drizzle-orm";
 
 const rawPort = process.env["PORT"];
 
@@ -23,6 +26,19 @@ if (Number.isNaN(port) || port <= 0) {
 // Run startup checks and seeding (non-blocking)
 assertEncryptionKeyConfigured();
 void seedAdminIfNeeded();
+
+// Backfill: upgrade any existing chatbot rows still carrying the old 2048 default
+// so they immediately benefit from the higher token limit.
+void db
+  .update(chatbotsConfig)
+  .set({ maxTokens: 32768 })
+  .where(eq(chatbotsConfig.maxTokens, 2048))
+  .then((result) => {
+    if (result.rowCount && result.rowCount > 0) {
+      logger.info(`[startup] Upgraded ${result.rowCount} chatbot(s) from maxTokens=2048 to 32768`);
+    }
+  })
+  .catch((err) => logger.warn({ err }, "[startup] Failed to backfill chatbot maxTokens"));
 
 const server = app.listen(port, (err?: Error) => {
   if (err) {

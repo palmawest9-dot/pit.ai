@@ -17,7 +17,7 @@ const ChatbotSchema = z.object({
   welcomeMessage: z.string().max(1000).default(""),
   temperature: z.number().min(0).max(2).default(0.7),
   topP: z.number().min(0).max(1).default(1.0),
-  maxTokens: z.number().int().min(1).max(100000).default(2048),
+  maxTokens: z.number().int().min(1).default(32768),
   allowedDomainsJson: z.string().default("[]"),
   widgetThemeJson: z.string().default("{}"),
   webhookUrl: z.string().url().nullable().optional(),

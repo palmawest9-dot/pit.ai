@@ -46,6 +46,13 @@ const OPENROUTER_FREE_MODELS = new Set(["openai/gpt-oss-120b:free", "minimax/min
 const OPENAI_PREFIX = "openai/";
 // Route all "google/*" models to Replit Gemini
 const GEMINI_PREFIX = "google/";
+// Per-model token ceilings used when chatbot config is absent.
+// GPT-4o caps at 16384; Claude, Gemini, and OpenRouter models support 32768.
+function getModelMaxTokens(model: string): number {
+  if (model.startsWith("openai/") && !model.endsWith(":free")) return 16384;
+  return 32768;
+}
+
 const IMAGE_MIME_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
 const TEXT_EXTENSIONS = new Set([
   ".txt", ".md", ".csv", ".json", ".yaml", ".yml", ".xml",
@@ -352,6 +359,7 @@ router.post(
     // Resolve system prompt, active model, and provider from chatbot config (if linked)
     let systemPrompt = "";
     let activeModel = conversation.model;
+    let activeMaxTokens: number | null = null; // null = use model-native default
     let activeProvider: typeof aiProviders.$inferSelect | null = null;
     let fallbackProvider: typeof aiProviders.$inferSelect | null = null;
 
@@ -363,6 +371,7 @@ router.post(
       if (chatbot?.isActive) {
         systemPrompt = chatbot.systemPrompt.trim();
         if (chatbot.model) activeModel = chatbot.model;
+        activeMaxTokens = chatbot.maxTokens;
 
         // Fetch primary provider for universal adapter
         if (chatbot.providerId) {
@@ -376,6 +385,9 @@ router.post(
         }
       }
     }
+
+    // Fall back to per-model native maximum when no chatbot config override is set
+    const resolvedMaxTokens = activeMaxTokens ?? getModelMaxTokens(activeModel);
 
     if (!systemPrompt) {
       const appSettings = await getOrCreateUserSettings(userId);
@@ -411,7 +423,7 @@ router.post(
       const client = new OpenAI({ baseURL: provider.baseUrl, apiKey });
       const oaiMessages = buildOaiMessages();
       const stream = await client.chat.completions.create(
-        { model: activeModel, max_tokens: 8192, messages: oaiMessages, stream: true },
+        { model: activeModel, max_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },
         { signal: clientClosed.signal },
       );
       for await (const chunk of stream) {
@@ -461,7 +473,7 @@ router.post(
         const stream = claudeClient.messages.stream(
           {
             model: activeModel,
-            max_tokens: 8192,
+            max_tokens: resolvedMaxTokens,
             ...(systemPrompt ? { system: systemPrompt } : {}),
             messages: claudeMessages,
           },
@@ -478,7 +490,7 @@ router.post(
         const oaiMessages = buildOaiMessages();
         const openaiModel = activeModel.replace("openai/", "");
         const stream = await openaiReplitClient.chat.completions.create(
-          { model: openaiModel, max_completion_tokens: 8192, messages: oaiMessages, stream: true },
+          { model: openaiModel, max_completion_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },
           { signal: clientClosed.signal },
         );
         for await (const chunk of stream) {
@@ -504,7 +516,7 @@ router.post(
         const geminiStream = await geminiClient.models.generateContentStream({
           model: geminiModel,
           contents: geminiContents,
-          config: { maxOutputTokens: 8192, ...(systemPrompt ? { systemInstruction: systemPrompt } : {}) },
+          config: { maxOutputTokens: resolvedMaxTokens, ...(systemPrompt ? { systemInstruction: systemPrompt } : {}) },
         });
         for await (const chunk of geminiStream) {
           const text = chunk.text;
@@ -517,7 +529,7 @@ router.post(
         // ── Legacy: Free/other models via OpenRouter ──
         const oaiMessages = buildOaiMessages();
         const stream = await openrouter.chat.completions.create(
-          { model: activeModel, max_tokens: 8192, messages: oaiMessages, stream: true },
+          { model: activeModel, max_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },
           { signal: clientClosed.signal },
         );
         for await (const chunk of stream) {

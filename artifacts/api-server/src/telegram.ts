@@ -6,7 +6,7 @@ import { openai as openaiReplitClient } from "@workspace/integrations-openai-ai-
 import { ai as geminiClient } from "@workspace/integrations-gemini-ai";
 import { eq, asc, and, gt } from "drizzle-orm";
 import { db } from "@workspace/db";
-import { conversations, messages, settings, telegramBindings, linkCodes, users } from "@workspace/db";
+import { conversations, messages, settings, telegramBindings, linkCodes, users, chatbotsConfig, DEFAULT_CHATBOT_SLUG } from "@workspace/db";
 void users;
 import { isAgentConnected } from "./agent-ws";
 import { initApprovalHandler } from "./agent-approval";
@@ -178,6 +178,20 @@ async function getOrCreateSettings() {
   return created;
 }
 
+// Per-model token ceilings used as fallback when no chatbot config override exists.
+function getModelMaxTokens(model: string): number {
+  if (model.startsWith("openai/") && !model.endsWith(":free")) return 16384;
+  return 32768;
+}
+
+async function getActiveChatbotMaxTokens(model: string): Promise<number> {
+  const [chatbot] = await db
+    .select({ maxTokens: chatbotsConfig.maxTokens })
+    .from(chatbotsConfig)
+    .where(eq(chatbotsConfig.slug, DEFAULT_CHATBOT_SLUG));
+  return chatbot?.maxTokens ?? getModelMaxTokens(model);
+}
+
 async function getBoundUserId(chatId: string): Promise<number | null> {
   // Only return a userId if the bound user exists AND is active.
   // Pending/rejected/deleted users must be treated as unlinked.
@@ -237,8 +251,10 @@ async function consumeLinkCode(code: string): Promise<number | null> {
 async function simpleChat(
   convId: number,
   model: string,
-  systemPrompt: string
+  systemPrompt: string,
+  maxTokens?: number,
 ): Promise<string> {
+  const resolvedMaxTokens = maxTokens ?? getModelMaxTokens(model);
   const allMessages = await db
     .select()
     .from(messages)
@@ -253,7 +269,7 @@ async function simpleChat(
     }));
     const response = await anthropicIntegration.messages.create({
       model,
-      max_tokens: 2048,
+      max_tokens: resolvedMaxTokens,
       ...(systemPrompt ? { system: systemPrompt } : {}),
       messages: chatMessages,
     });
@@ -279,7 +295,7 @@ async function simpleChat(
       model: geminiModel,
       contents: geminiContents,
       config: {
-        maxOutputTokens: 2048,
+        maxOutputTokens: resolvedMaxTokens,
         ...(systemPrompt ? { systemInstruction: systemPrompt } : {}),
       },
     });
@@ -298,7 +314,7 @@ async function simpleChat(
       : chatMessages;
     const response = await openaiReplitClient.chat.completions.create({
       model: openaiModel,
-      max_completion_tokens: 2048,
+      max_completion_tokens: resolvedMaxTokens,
       messages: openaiMessages,
     });
     return response.choices[0]?.message?.content ?? "";
@@ -318,7 +334,7 @@ async function simpleChat(
     : chatMessages;
   const response = await openrouter.chat.completions.create({
     model,
-    max_tokens: 2048,
+    max_tokens: resolvedMaxTokens,
     messages: openRouterMessages,
   });
   return response.choices[0]?.message?.content ?? "";
@@ -567,7 +583,10 @@ export function startTelegramBot() {
 
     try {
       const conv = await getOrCreateConversation(chatId);
-      const appSettings = await getOrCreateSettings();
+      const [appSettings, chatbotMaxTokens] = await Promise.all([
+        getOrCreateSettings(),
+        getActiveChatbotMaxTokens(conv.model),
+      ]);
       const systemPrompt = appSettings.systemPrompt.trim();
 
       // Save user message to DB
@@ -587,9 +606,10 @@ export function startTelegramBot() {
           bot,
           chatId,
           userText: text,
+          maxTokens: chatbotMaxTokens,
         });
       } else {
-        reply = await simpleChat(conv.id, conv.model, systemPrompt);
+        reply = await simpleChat(conv.id, conv.model, systemPrompt, chatbotMaxTokens);
       }
 
       // /stop already replied + persisted the stop marker — bail silently.
@@ -669,7 +689,10 @@ export function startTelegramBot() {
       }
 
       const conv = await getOrCreateConversation(chatId);
-      const appSettings = await getOrCreateSettings();
+      const [appSettings, chatbotMaxTokens] = await Promise.all([
+        getOrCreateSettings(),
+        getActiveChatbotMaxTokens(conv.model),
+      ]);
       const systemPrompt = appSettings.systemPrompt.trim();
 
       await db.insert(messages).values({
@@ -689,9 +712,10 @@ export function startTelegramBot() {
           bot,
           chatId,
           userText: transcription,
+          maxTokens: chatbotMaxTokens,
         });
       } else {
-        reply = await simpleChat(conv.id, conv.model, systemPrompt);
+        reply = await simpleChat(conv.id, conv.model, systemPrompt, chatbotMaxTokens);
       }
 
       // /stop already replied + persisted the stop marker — bail silently.
@@ -754,7 +778,10 @@ export function startTelegramBot() {
       const imageMime = "image/jpeg"; // Telegram always sends JPEG
 
       const conv = await getOrCreateConversation(chatId);
-      const appSettings = await getOrCreateSettings();
+      const [appSettings, chatbotMaxTokens] = await Promise.all([
+        getOrCreateSettings(),
+        getActiveChatbotMaxTokens(conv.model),
+      ]);
       const systemPrompt = appSettings.systemPrompt.trim();
 
       // Load prior conversation history before inserting the new message
@@ -805,7 +832,7 @@ export function startTelegramBot() {
 
         const response = await anthropicIntegration.messages.create({
           model: conv.model,
-          max_tokens: 2048,
+          max_tokens: chatbotMaxTokens,
           ...(systemPrompt ? { system: systemPrompt } : {}),
           messages: [...history, { role: "user", content: imageContent }],
         });
@@ -834,7 +861,7 @@ export function startTelegramBot() {
 
         const response = await openrouterClient.chat.completions.create({
           model: conv.model,
-          max_tokens: 2048,
+          max_tokens: chatbotMaxTokens,
           messages: [
             ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
             ...historyMessages,

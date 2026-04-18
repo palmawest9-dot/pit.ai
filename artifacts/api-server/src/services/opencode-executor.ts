@@ -529,6 +529,7 @@ export async function runOpenCodeLoop({
   bot,
   chatId,
   userText = "",
+  maxTokens = 32768,
 }: {
   convId: number;
   model: string;
@@ -536,6 +537,7 @@ export async function runOpenCodeLoop({
   bot: Bot;
   chatId: string;
   userText?: string;
+  maxTokens?: number;
 }): Promise<string> {
   // Register an AbortController for this run so /stop can cancel it. If a
   // previous run for the same chatId is somehow still registered (race), abort
@@ -636,16 +638,18 @@ export async function runOpenCodeLoop({
     }
 
     // REASON — ask Claude what to do next.
-    // When extended thinking is enabled, max_tokens must exceed budget_tokens,
-    // so we bump it to 8192 (4096 of which is reserved for thinking scratch).
+    // When extended thinking is enabled, max_tokens must exceed budget_tokens.
+    // We ensure the resolved value is always >= thinking budget + 2048 as a floor.
     // Pass the AbortController signal so /stop cancels the in-flight request
     // immediately instead of waiting for the full generation to finish.
+    const thinkingFloor = thinkingConfig ? thinkingConfig.budget_tokens + 2048 : 4096;
+    const effectiveMaxTokens = Math.max(maxTokens, thinkingFloor);
     let response: Anthropic.Message;
     try {
       response = await anthropic.messages.create(
         {
           model,
-          max_tokens: useThinking ? 8192 : 4096,
+          max_tokens: effectiveMaxTokens,
           ...(thinkingConfig ? { thinking: thinkingConfig } : {}),
           system: augmentedSystem,
           tools: AGENT_TOOLS,

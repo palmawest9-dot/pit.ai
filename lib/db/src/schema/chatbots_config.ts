@@ -12,7 +12,7 @@ export const chatbotsConfig = pgTable("chatbots_config", {
   welcomeMessage: text("welcome_message").notNull().default(""),
   temperature: real("temperature").notNull().default(0.7),
   topP: real("top_p").notNull().default(1.0),
-  maxTokens: integer("max_tokens").notNull().default(2048),
+  maxTokens: integer("max_tokens").notNull().default(32768),
   allowedDomainsJson: text("allowed_domains_json").notNull().default("[]"),
   widgetThemeJson: text("widget_theme_json").notNull().default("{}"),
   webhookUrl: text("webhook_url"),

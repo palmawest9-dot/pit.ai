@@ -123,7 +123,7 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
     isActive: initial?.isActive ?? true,
     temperature: String(initial?.temperature ?? "0.7"),
     topP: String(initial?.topP ?? "1"),
-    maxTokens: String(initial?.maxTokens ?? "2048"),
+    maxTokens: String(initial?.maxTokens ?? "32768"),
     allowedDomains: (() => {
       try { return JSON.parse(initial?.allowedDomainsJson ?? "[]") as string[]; } catch { return []; }
     })(),
@@ -246,7 +246,15 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
               value={form.topP}
               onChange={(e) => setForm(f => ({ ...f, topP: e.target.value }))} />
           </div>
-          {inp("Max Tokens", "maxTokens", "number", "2048")}
+          <div>
+            <label className="block text-xs text-white/50 mb-1">Max Tokens</label>
+            <input type="number" min="1" placeholder="32768"
+              className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50"
+              value={String(form.maxTokens)}
+              onChange={(e) => setForm(f => ({ ...f, maxTokens: e.target.value }))}
+            />
+            <p className="text-[11px] text-white/25 mt-1">Recommended: 32768 — set to the maximum your model supports for full responses.</p>
+          </div>
         </div>
       </FormSection>
 
@@ -355,7 +363,7 @@ export default function ChatbotsPage({ me: _me, initialEditing }: ChatbotsPagePr
         isActive: form.isActive,
         temperature: Number(form.temperature),
         topP: Number(form.topP),
-        maxTokens: form.maxTokens ? Number(form.maxTokens) : 2048,
+        maxTokens: form.maxTokens ? Number(form.maxTokens) : 32768,
         allowedDomainsJson: JSON.stringify(form.allowedDomains),
         widgetThemeJson: JSON.stringify(parsedTheme),
         webhookUrl: form.webhookUrl || null,
