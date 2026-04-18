@@ -14,6 +14,62 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 
 const PAGE_SIZE = 10;
 
+const MODEL_MAX_TOKENS: Record<string, number> = {
+  "claude-opus-4-5": 32768,
+  "claude-opus-4": 32768,
+  "claude-sonnet-4-5": 32768,
+  "claude-sonnet-4": 32768,
+  "claude-3-7-sonnet-20250219": 32768,
+  "claude-3-5-sonnet-20241022": 8192,
+  "claude-3-5-sonnet-20240620": 8192,
+  "claude-3-5-haiku-20241022": 8192,
+  "claude-3-opus-20240229": 4096,
+  "claude-3-sonnet-20240229": 4096,
+  "claude-3-haiku-20240307": 4096,
+  "gpt-4o": 16384,
+  "gpt-4o-mini": 16384,
+  "gpt-4-turbo": 4096,
+  "gpt-4": 4096,
+  "gpt-3.5-turbo": 4096,
+  "o1": 32768,
+  "o1-mini": 65536,
+  "o3": 100000,
+  "o3-mini": 100000,
+  "gemini-2.0-flash": 8192,
+  "gemini-2.0-flash-lite": 8192,
+  "gemini-1.5-pro": 8192,
+  "gemini-1.5-flash": 8192,
+  "gemini-1.0-pro": 2048,
+};
+
+const MODEL_MAX_TOKENS_PATTERNS: [RegExp, number][] = [
+  [/claude-3-7|claude-opus-4|claude-sonnet-4/, 32768],
+  [/claude-3-5|claude-3-haiku/, 8192],
+  [/claude/, 4096],
+  [/gpt-4o/, 16384],
+  [/gpt-4/, 4096],
+  [/gpt-3\.5/, 4096],
+  [/o3/, 100000],
+  [/o1-mini/, 65536],
+  [/o1/, 32768],
+  [/gemini-2/, 8192],
+  [/gemini-1\.5/, 8192],
+  [/gemini/, 2048],
+  [/llama-3|llama3/, 8192],
+  [/mistral|mixtral/, 32768],
+  [/deepseek/, 8192],
+];
+
+function getModelMaxTokens(model: string): number | null {
+  if (!model.trim()) return null;
+  const lower = model.trim().toLowerCase();
+  if (lower in MODEL_MAX_TOKENS) return MODEL_MAX_TOKENS[lower];
+  for (const [re, val] of MODEL_MAX_TOKENS_PATTERNS) {
+    if (re.test(lower)) return val;
+  }
+  return null;
+}
+
 type HealthStatus = { loading: boolean; ok?: boolean; error?: string };
 
 function ProviderHealthDot({ status }: { status?: HealthStatus }) {
@@ -140,6 +196,8 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
   const selectedProvider = providers.find(p => String(p.id) === form.providerId);
   const availableModels: string[] = Array.isArray(selectedProvider?.models) ? selectedProvider.models : [];
 
+  const modelMax = getModelMaxTokens(form.model);
+
   const handleProviderChange = (key: "providerId" | "fallbackProviderId", value: string) => {
     if (key === "providerId") {
       const selected = providers.find(p => String(p.id) === value);
@@ -247,13 +305,28 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
               onChange={(e) => setForm(f => ({ ...f, topP: e.target.value }))} />
           </div>
           <div>
-            <label className="block text-xs text-white/50 mb-1">Max Tokens</label>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-xs text-white/50">Max Tokens</label>
+              {modelMax != null && (
+                <button
+                  type="button"
+                  onClick={() => setForm(f => ({ ...f, maxTokens: String(modelMax) }))}
+                  className="text-[11px] text-violet-400 hover:text-violet-300 transition-colors"
+                >
+                  Use max ({modelMax.toLocaleString()})
+                </button>
+              )}
+            </div>
             <input type="number" min="1" placeholder="32768"
               className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-white/20 focus:outline-none focus:border-violet-500/50"
               value={String(form.maxTokens)}
               onChange={(e) => setForm(f => ({ ...f, maxTokens: e.target.value }))}
             />
-            <p className="text-[11px] text-white/25 mt-1">Recommended: 32768 — set to the maximum your model supports for full responses.</p>
+            <p className="text-[11px] text-white/25 mt-1">
+              {modelMax != null
+                ? `Model maximum: ${modelMax.toLocaleString()} tokens`
+                : "Set to the maximum your model supports for full responses."}
+            </p>
           </div>
         </div>
       </FormSection>
