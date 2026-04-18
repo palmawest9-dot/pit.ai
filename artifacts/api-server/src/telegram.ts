@@ -803,44 +803,18 @@ export function startTelegramBot() {
       let reply: string;
 
       if (CLAUDE_MODELS.has(conv.model)) {
-        // ── Claude vision via Replit Anthropic integration ──
-        const history: Anthropic.MessageParam[] = priorMessages.map((m) => {
-          if (m.role === "user" && m.imageData && m.imageMimeType) {
-            const blocks: Anthropic.MessageParam["content"] = [
-              {
-                type: "image",
-                source: {
-                  type: "base64",
-                  media_type: m.imageMimeType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
-                  data: m.imageData,
-                },
-              },
-            ];
-            if (m.content && m.content !== "[photo]") blocks.push({ type: "text", text: m.content });
-            return { role: "user" as const, content: blocks };
-          }
-          return { role: m.role as "user" | "assistant", content: m.content };
-        });
-
-        const imageContent: Anthropic.MessageParam["content"] = [
-          {
-            type: "image",
-            source: { type: "base64", media_type: "image/jpeg", data: photoBase64 },
-          },
-        ];
-        if (caption) imageContent.push({ type: "text", text: caption });
-
-        const response = await anthropicIntegration.messages.create({
+        // ── Claude: route through the agent loop so PC tools are available ──
+        // The user message (with imageData) is already persisted above, so
+        // runOpenCodeLoop will load it as part of the full conversation history.
+        reply = await runOpenCodeLoop({
+          convId: conv.id,
           model: conv.model,
-          max_tokens: chatbotMaxTokens,
-          ...(systemPrompt ? { system: systemPrompt } : {}),
-          messages: [...history, { role: "user", content: imageContent }],
+          systemPrompt,
+          bot,
+          chatId,
+          userText: caption,
+          maxTokens: chatbotMaxTokens,
         });
-
-        reply = response.content
-          .filter((b) => b.type === "text")
-          .map((b) => (b as Anthropic.TextBlock).text)
-          .join("\n");
       } else {
         // ── Non-Claude models: use OpenRouter vision (data URI) ──
         const openrouterClient = new OpenAI({
@@ -870,6 +844,9 @@ export function startTelegramBot() {
         });
         reply = response.choices[0]?.message?.content ?? "";
       }
+
+      // /stop already replied + persisted the stop marker — bail silently.
+      if (reply === STOPPED_SENTINEL) return;
 
       if (!reply) {
         await ctx.reply("Sorry, I couldn't analyze the photo. Please try again.");

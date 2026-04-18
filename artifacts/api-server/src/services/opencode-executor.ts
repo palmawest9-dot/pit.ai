@@ -559,10 +559,25 @@ export async function runOpenCodeLoop({
     .where(eq(messages.conversationId, convId))
     .orderBy(asc(messages.createdAt));
 
-  const loopMessages: Anthropic.MessageParam[] = allRows.map((m) => ({
-    role: m.role as "user" | "assistant",
-    content: m.content,
-  }));
+  const loopMessages: Anthropic.MessageParam[] = allRows.map((m) => {
+    if (m.role === "user" && m.imageData && m.imageMimeType) {
+      const blocks: Anthropic.ContentBlockParam[] = [
+        {
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: m.imageMimeType as "image/jpeg" | "image/png" | "image/gif" | "image/webp",
+            data: m.imageData,
+          },
+        },
+      ];
+      if (m.content && m.content !== "[photo]") {
+        blocks.push({ type: "text", text: m.content });
+      }
+      return { role: "user" as const, content: blocks };
+    }
+    return { role: m.role as "user" | "assistant", content: m.content };
+  });
 
   // Build augmented system prompt
   const effectiveSystem = systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT;
