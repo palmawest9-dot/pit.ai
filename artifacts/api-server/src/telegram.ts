@@ -895,6 +895,272 @@ export function startTelegramBot() {
     }
   });
 
+  // ── Document / file messages ────────────────────────────────────────────
+  bot.on("message:document", async (ctx) => {
+    const chatId = String(ctx.chat.id);
+
+    const boundUserId = await getBoundUserId(chatId);
+    if (!boundUserId) {
+      await ctx.reply(UNLINKED_HINT_EN, { parse_mode: "HTML" });
+      return;
+    }
+
+    try {
+      await ctx.replyWithChatAction("typing");
+    } catch (_) {}
+
+    try {
+      const doc = ctx.message.document;
+      const caption = ctx.message.caption?.trim() ?? "";
+      const fileName = doc.file_name ?? "file";
+      const mimeType = doc.mime_type ?? "application/octet-stream";
+
+      const fileInfo = await bot.api.getFile(doc.file_id);
+      const fileUrl = `https://api.telegram.org/file/bot${token}/${fileInfo.file_path}`;
+      const fileBuffer = await downloadTelegramFile(fileUrl);
+
+      const conv = await getOrCreateConversation(chatId);
+      const [appSettings, chatbotMaxTokens] = await Promise.all([
+        getOrCreateSettings(),
+        getActiveChatbotMaxTokens(conv.model),
+      ]);
+      const systemPrompt = appSettings.systemPrompt.trim();
+
+      // Determine if the file is human-readable text
+      const isTextMime =
+        mimeType.startsWith("text/") ||
+        [
+          "application/json",
+          "application/xml",
+          "application/javascript",
+          "application/x-javascript",
+          "application/typescript",
+          "application/x-yaml",
+          "application/yaml",
+          "application/toml",
+          "application/csv",
+          "application/x-sh",
+          "application/x-python",
+        ].includes(mimeType);
+
+      const isPdf = mimeType === "application/pdf";
+
+      // Build a user-facing description for the DB / history
+      const userMessageContent = caption || `Please analyse this file: ${fileName}`;
+
+      // Load prior conversation history before inserting the new message
+      const priorMessages = await db
+        .select()
+        .from(messages)
+        .where(eq(messages.conversationId, conv.id))
+        .orderBy(asc(messages.createdAt));
+
+      const [insertedUserMsg] = await db.insert(messages).values({
+        conversationId: conv.id,
+        role: "user",
+        content: userMessageContent,
+      }).returning();
+
+      let reply: string;
+
+      if (CLAUDE_MODELS.has(conv.model)) {
+        // ── Claude: route through the agent loop ──
+        // For PDFs we pass base64 so Claude can read the full content.
+        // For text files we embed the content as a code block in the prompt.
+        // For other binaries we just forward the caption/fallback.
+        let enhancedUserText = caption || `Please analyse this file: ${fileName}`;
+
+        if (isPdf) {
+          const pdfBase64 = fileBuffer.toString("base64");
+          // Anthropic supports document blocks — build prompt with inline data.
+          const priorChatMessages = priorMessages.map((m) => ({
+            role: m.role as "user" | "assistant",
+            content: m.content,
+          }));
+          const response = await anthropicIntegration.messages.create({
+            model: conv.model,
+            max_tokens: chatbotMaxTokens,
+            ...(systemPrompt ? { system: systemPrompt } : {}),
+            messages: [
+              ...priorChatMessages,
+              {
+                role: "user" as const,
+                content: [
+                  {
+                    type: "document" as const,
+                    source: {
+                      type: "base64" as const,
+                      media_type: "application/pdf" as const,
+                      data: pdfBase64,
+                    },
+                  },
+                  {
+                    type: "text" as const,
+                    text: caption || "Please summarise and analyse this document.",
+                  },
+                ],
+              },
+            ],
+          });
+          reply = response.content
+            .filter((b) => b.type === "text")
+            .map((b) => (b as Anthropic.TextBlock).text)
+            .join("\n");
+        } else if (isTextMime) {
+          const textContent = fileBuffer.toString("utf8");
+          enhancedUserText =
+            `${caption ? caption + "\n\n" : `Please analyse this file: ${fileName}\n\n`}` +
+            `File: ${fileName}\n\`\`\`\n${textContent.slice(0, 30000)}\n\`\`\``;
+          // Update the persisted user message with the full text content
+          if (insertedUserMsg) {
+            await db
+              .update(messages)
+              .set({ content: enhancedUserText })
+              .where(eq(messages.id, insertedUserMsg.id));
+          }
+          const typingInterval = setInterval(() => {
+            ctx.replyWithChatAction("typing").catch(() => {});
+          }, 4000);
+          try {
+            reply = await runOpenCodeLoop({
+              convId: conv.id,
+              model: conv.model,
+              systemPrompt,
+              bot,
+              chatId,
+              userText: enhancedUserText,
+              maxTokens: chatbotMaxTokens,
+            });
+          } finally {
+            clearInterval(typingInterval);
+          }
+        } else {
+          const typingInterval = setInterval(() => {
+            ctx.replyWithChatAction("typing").catch(() => {});
+          }, 4000);
+          try {
+            reply = await runOpenCodeLoop({
+              convId: conv.id,
+              model: conv.model,
+              systemPrompt,
+              bot,
+              chatId,
+              userText: enhancedUserText,
+              maxTokens: chatbotMaxTokens,
+            });
+          } finally {
+            clearInterval(typingInterval);
+          }
+        }
+      } else {
+        // ── Non-Claude models ──
+        // Embed text content directly in the prompt so the model can read it.
+        // For PDFs and other binaries we acknowledge the file with the caption.
+        let promptText: string;
+
+        if (isTextMime) {
+          const textContent = fileBuffer.toString("utf8");
+          promptText =
+            `${caption ? caption + "\n\n" : `Please analyse this file: ${fileName}\n\n`}` +
+            `File: ${fileName}\n\`\`\`\n${textContent.slice(0, 30000)}\n\`\`\``;
+        } else if (isPdf) {
+          promptText =
+            caption ||
+            `A PDF document named "${fileName}" was shared. Unfortunately I cannot extract its text — please paste the relevant content as a message if you need analysis.`;
+        } else {
+          promptText =
+            caption ||
+            `A file named "${fileName}" (${mimeType}) was shared. Please describe what you'd like to do with it.`;
+        }
+
+        // Update persisted content so history reflects what was actually sent
+        if (insertedUserMsg) {
+          await db
+            .update(messages)
+            .set({ content: promptText })
+            .where(eq(messages.id, insertedUserMsg.id));
+        }
+
+        // Build message list using prior history + new enriched prompt
+        const allForModel = [
+          ...priorMessages.map((m) => ({
+            role: m.role as "user" | "assistant",
+            content: m.content,
+          })),
+          { role: "user" as const, content: promptText },
+        ];
+
+        const openrouterClient = new OpenAI({
+          apiKey: process.env.OPENROUTER_API_KEY,
+          baseURL: "https://openrouter.ai/api/v1",
+        });
+
+        // Route to the appropriate non-Claude provider
+        if (conv.model.startsWith("google/")) {
+          const geminiModel = conv.model.replace("google/", "");
+          const geminiHistory = allForModel.slice(0, -1).map((m) => ({
+            role: (m.role === "assistant" ? "model" : "user") as "user" | "model",
+            parts: [{ text: m.content }],
+          }));
+          const lastMsg = allForModel[allForModel.length - 1];
+          const result = await geminiClient.models.generateContent({
+            model: geminiModel,
+            contents: [
+              ...geminiHistory,
+              { role: "user" as const, parts: [{ text: lastMsg?.content ?? "" }] },
+            ],
+            config: {
+              maxOutputTokens: chatbotMaxTokens,
+              ...(systemPrompt ? { systemInstruction: systemPrompt } : {}),
+            },
+          });
+          reply = result.text ?? "";
+        } else if (conv.model.startsWith("openai/") && !OPENROUTER_FREE_MODELS.has(conv.model)) {
+          const openaiModel = conv.model.replace("openai/", "");
+          const openaiMessages = systemPrompt
+            ? [{ role: "system" as const, content: systemPrompt }, ...allForModel]
+            : allForModel;
+          const response = await openaiReplitClient.chat.completions.create({
+            model: openaiModel,
+            max_completion_tokens: chatbotMaxTokens,
+            messages: openaiMessages,
+          });
+          reply = response.choices[0]?.message?.content ?? "";
+        } else {
+          const openRouterMessages = systemPrompt
+            ? [{ role: "system" as const, content: systemPrompt }, ...allForModel]
+            : allForModel;
+          const response = await openrouterClient.chat.completions.create({
+            model: conv.model,
+            max_tokens: chatbotMaxTokens,
+            messages: openRouterMessages,
+          });
+          reply = response.choices[0]?.message?.content ?? "";
+        }
+      }
+
+      if (reply === STOPPED_SENTINEL) return;
+
+      if (!reply) {
+        await ctx.reply("Sorry, I couldn't process the file. Please try again.");
+        return;
+      }
+
+      await db.insert(messages).values({
+        conversationId: conv.id,
+        role: "assistant",
+        content: reply,
+      });
+
+      for (const chunk of splitMessage(reply)) {
+        await ctx.reply(chunk);
+      }
+    } catch (err) {
+      console.error("[Telegram] Error handling document:", err);
+      await ctx.reply("An error occurred while processing the file. Please try again.");
+    }
+  });
+
   bot.catch((err) => {
     console.error("[Telegram] Bot error:", err);
   });
