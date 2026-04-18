@@ -22,7 +22,7 @@ async function seed() {
     if (providerRes.rows.length === 0) {
       console.warn(
         "  [SKIP] Anthropic provider not found in ai_providers table.\n" +
-        "         Run 'pnpm seed-providers' first to seed the providers.",
+        "         Run 'pnpm --filter @workspace/scripts seed-providers' first to seed the providers.",
       );
       return;
     }
