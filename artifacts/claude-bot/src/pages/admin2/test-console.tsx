@@ -88,10 +88,12 @@ export default function TestConsolePage({ me: _me }: { me: AdminMe }) {
             <Skeleton className="h-10 rounded-lg" />
           ) : (
             <select value={selId} onChange={(e) => setSelId(e.target.value)}
-              className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50">
-              <option value="">— Select {selType} —</option>
+              className="w-full border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
+              style={{ background: "hsl(240 15% 9%)", colorScheme: "dark" }}>
+              <option value="" style={{ background: "hsl(240 15% 9%)", color: "rgba(255,255,255,0.4)" }}>— Select {selType} —</option>
               {options.map(o => (
-                <option key={o.id} value={String(o.id)}>
+                <option key={o.id} value={String(o.id)}
+                  style={{ background: "hsl(240 15% 9%)", color: "rgba(255,255,255,0.9)" }}>
                   {"label" in o ? o.label : (o as { name: string }).name}
                   {selType === "provider" && "defaultModel" in o && (o as { defaultModel: string }).defaultModel
                     ? ` (${(o as { defaultModel: string }).defaultModel})`

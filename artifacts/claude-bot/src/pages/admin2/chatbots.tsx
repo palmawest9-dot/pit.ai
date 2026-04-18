@@ -185,11 +185,12 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className="block text-xs text-white/50 mb-1">Provider</label>
-            <select className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
+            <select className="w-full border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
+              style={{ background: "hsl(240 15% 9%)", colorScheme: "dark" }}
               value={form.providerId}
               onChange={(e) => handleProviderChange("providerId", e.target.value)}>
-              <option value="">— None —</option>
-              {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
+              <option value="" style={{ background: "hsl(240 15% 9%)" }}>— None —</option>
+              {providers.map(p => <option key={p.id} value={String(p.id)} style={{ background: "hsl(240 15% 9%)" }}>{p.label}</option>)}
             </select>
             <div className="mt-1 h-4">
               {form.providerId && <ProviderHealthDot status={primaryHealth} />}
@@ -197,11 +198,12 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
           </div>
           <div>
             <label className="block text-xs text-white/50 mb-1">Fallback Provider</label>
-            <select className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
+            <select className="w-full border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
+              style={{ background: "hsl(240 15% 9%)", colorScheme: "dark" }}
               value={form.fallbackProviderId}
               onChange={(e) => handleProviderChange("fallbackProviderId", e.target.value)}>
-              <option value="">— None —</option>
-              {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
+              <option value="" style={{ background: "hsl(240 15% 9%)" }}>— None —</option>
+              {providers.map(p => <option key={p.id} value={String(p.id)} style={{ background: "hsl(240 15% 9%)" }}>{p.label}</option>)}
             </select>
             <div className="mt-1 h-4">
               {form.fallbackProviderId && <ProviderHealthDot status={fallbackHealth} />}

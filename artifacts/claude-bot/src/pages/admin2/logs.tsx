@@ -207,26 +207,29 @@ export default function LogsPage({ me: _me }: { me: AdminMe }) {
               <div className="flex items-center gap-2">
                 <label className="text-xs text-white/40">Status</label>
                 <select value={usageFilters.status ?? ""} onChange={(e) => updateUsageFilter("status", e.target.value)}
-                  className="bg-white/[0.04] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-violet-500/50">
-                  <option value="">All</option>
-                  <option value="success">Success</option>
-                  <option value="error">Error</option>
+                  className="border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-violet-500/50"
+                  style={{ background: "hsl(240 15% 9%)", colorScheme: "dark" }}>
+                  <option value="" style={{ background: "hsl(240 15% 9%)" }}>All</option>
+                  <option value="success" style={{ background: "hsl(240 15% 9%)" }}>Success</option>
+                  <option value="error" style={{ background: "hsl(240 15% 9%)" }}>Error</option>
                 </select>
               </div>
               <div className="flex items-center gap-2">
                 <label className="text-xs text-white/40">Chatbot</label>
                 <select value={usageFilters.chatbotId ?? ""} onChange={(e) => updateUsageFilter("chatbotId", e.target.value)}
-                  className="bg-white/[0.04] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-violet-500/50">
-                  <option value="">All</option>
-                  {chatbots.map(c => <option key={c.id} value={String(c.id)}>{c.name}</option>)}
+                  className="border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-violet-500/50"
+                  style={{ background: "hsl(240 15% 9%)", colorScheme: "dark" }}>
+                  <option value="" style={{ background: "hsl(240 15% 9%)" }}>All</option>
+                  {chatbots.map(c => <option key={c.id} value={String(c.id)} style={{ background: "hsl(240 15% 9%)" }}>{c.name}</option>)}
                 </select>
               </div>
               <div className="flex items-center gap-2">
                 <label className="text-xs text-white/40">Provider</label>
                 <select value={usageFilters.providerId ?? ""} onChange={(e) => updateUsageFilter("providerId", e.target.value)}
-                  className="bg-white/[0.04] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-violet-500/50">
-                  <option value="">All</option>
-                  {providers.map(p => <option key={p.id} value={String(p.id)}>{p.label}</option>)}
+                  className="border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none focus:border-violet-500/50"
+                  style={{ background: "hsl(240 15% 9%)", colorScheme: "dark" }}>
+                  <option value="" style={{ background: "hsl(240 15% 9%)" }}>All</option>
+                  {providers.map(p => <option key={p.id} value={String(p.id)} style={{ background: "hsl(240 15% 9%)" }}>{p.label}</option>)}
                 </select>
               </div>
             </div>

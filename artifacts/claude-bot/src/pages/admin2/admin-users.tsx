@@ -143,12 +143,13 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
                         {isSuperadmin && !isMe ? (
                           <div className="relative inline-block">
                             <select
-                              className="appearance-none bg-white/[0.04] border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white pr-6 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                              className="appearance-none border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white pr-6 focus:outline-none focus:border-violet-500/50 cursor-pointer"
+                              style={{ background: "hsl(240 15% 9%)", colorScheme: "dark" }}
                               value={u.role}
                               onChange={(e) => handleRoleChange(u, e.target.value as AdminRole)}
                               disabled={roleChanging === u.id}
                             >
-                              {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
+                              {ROLES.map(r => <option key={r} value={r} style={{ background: "hsl(240 15% 9%)" }}>{r}</option>)}
                             </select>
                             <ChevronDown className="absolute right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 text-white/30 pointer-events-none" />
                           </div>
@@ -204,9 +205,10 @@ export default function AdminUsersPage({ me }: { me: AdminMe }) {
             </div>
             <div>
               <label className="block text-xs text-white/50 mb-1">Role</label>
-              <select className="w-full bg-white/[0.04] border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
+              <select className="w-full border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-violet-500/50"
+                style={{ background: "hsl(240 15% 9%)", colorScheme: "dark" }}
                 value={addRole} onChange={(e) => setAddRole(e.target.value as AdminRole)}>
-                {ROLES.map(r => <option key={r} value={r}>{r}</option>)}
+                {ROLES.map(r => <option key={r} value={r} style={{ background: "hsl(240 15% 9%)" }}>{r}</option>)}
               </select>
             </div>
           </div>
