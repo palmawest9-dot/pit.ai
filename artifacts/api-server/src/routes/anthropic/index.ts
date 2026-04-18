@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import multer from "multer";
 import { db } from "@workspace/db";
-import { conversations, messages, settings } from "@workspace/db";
+import { conversations, messages, settings, chatbotsConfig, DEFAULT_CHATBOT_SLUG, DEFAULT_MODEL } from "@workspace/db";
 import OpenAI from "openai";
 import type Anthropic from "@anthropic-ai/sdk";
 import { anthropic as anthropicClientFromPkg } from "@workspace/integrations-anthropic-ai";
@@ -104,9 +104,18 @@ router.get("/anthropic/conversations", async (req, res) => {
 router.post("/anthropic/conversations", async (req, res) => {
   const userId = req.userId!;
   const body = CreateAnthropicConversationBody.parse(req.body);
+
+  // Look up the active chatbot config to seed the conversation's model
+  const [chatbot] = await db
+    .select()
+    .from(chatbotsConfig)
+    .where(eq(chatbotsConfig.slug, DEFAULT_CHATBOT_SLUG));
+
+  const initialModel = chatbot?.isActive && chatbot.model ? chatbot.model : DEFAULT_MODEL;
+
   const [conversation] = await db
     .insert(conversations)
-    .values({ title: body.title, userId })
+    .values({ title: body.title, userId, chatbotSlug: DEFAULT_CHATBOT_SLUG, model: initialModel })
     .returning();
   res.status(201).json(conversation);
 });
@@ -339,9 +348,25 @@ router.post(
       .where(eq(messages.conversationId, id))
       .orderBy(asc(messages.createdAt));
 
-    // Load system prompt (empty string = no system prompt)
-    const appSettings = await getOrCreateUserSettings(userId);
-    const systemPrompt = appSettings.systemPrompt.trim();
+    // Resolve system prompt and active model from chatbot config (if linked), falling back to user settings
+    let systemPrompt = "";
+    let activeModel = conversation.model;
+
+    if (conversation.chatbotSlug) {
+      const [chatbot] = await db
+        .select()
+        .from(chatbotsConfig)
+        .where(eq(chatbotsConfig.slug, conversation.chatbotSlug));
+      if (chatbot?.isActive) {
+        systemPrompt = chatbot.systemPrompt.trim();
+        if (chatbot.model) activeModel = chatbot.model;
+      }
+    }
+
+    if (!systemPrompt) {
+      const appSettings = await getOrCreateUserSettings(userId);
+      systemPrompt = appSettings.systemPrompt.trim();
+    }
 
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
@@ -353,7 +378,7 @@ router.post(
     req.on("close", onClientClose);
 
     try {
-      if (CLAUDE_MODELS.has(conversation.model)) {
+      if (CLAUDE_MODELS.has(activeModel)) {
         // ── Claude via Replit Anthropic integration (supports vision) ──
         const history = buildClaudeHistory(allMessages.slice(0, -1));
         const currentContent = buildAnthropicContent(userContent, imageBuffer, imageMime);
@@ -363,7 +388,7 @@ router.post(
         ];
         const stream = anthropicClient.messages.stream(
           {
-            model: conversation.model,
+            model: activeModel,
             max_tokens: 8192,
             ...(systemPrompt ? { system: systemPrompt } : {}),
             messages: claudeMessages,
@@ -376,7 +401,7 @@ router.post(
             res.write(`data: ${JSON.stringify({ content: event.delta.text })}\n\n`);
           }
         }
-      } else if (conversation.model.startsWith(OPENAI_PREFIX) && !OPENROUTER_FREE_MODELS.has(conversation.model)) {
+      } else if (activeModel.startsWith(OPENAI_PREFIX) && !OPENROUTER_FREE_MODELS.has(activeModel)) {
         // ── GPT-4o (and future non-free OpenAI models) via Replit OpenAI integration ──
         const historyMessages = allMessages.slice(0, -1).map((m) => ({
           role: m.role as "user" | "assistant",
@@ -389,7 +414,7 @@ router.post(
           { role: "user" as const, content: currentContent as OpenAI.ChatCompletionContentPart[] | string },
         ];
         // Strip the "openai/" namespace prefix for the actual API call
-        const openaiModel = conversation.model.replace("openai/", "");
+        const openaiModel = activeModel.replace("openai/", "");
         const stream = await openaiReplitClient.chat.completions.create(
           {
             model: openaiModel,
@@ -406,10 +431,10 @@ router.post(
             res.write(`data: ${JSON.stringify({ content })}\n\n`);
           }
         }
-      } else if (conversation.model.startsWith(GEMINI_PREFIX)) {
+      } else if (activeModel.startsWith(GEMINI_PREFIX)) {
         // ── Gemini via Replit Gemini integration ──
         // Strip "google/" prefix for the Gemini API
-        const geminiModel = conversation.model.replace(GEMINI_PREFIX, "");
+        const geminiModel = activeModel.replace(GEMINI_PREFIX, "");
         // Build history (role: "user" | "model")
         const geminiHistory = allMessages.slice(0, -1).map((m) => ({
           role: (m.role === "assistant" ? "model" : "user") as "user" | "model",
@@ -452,7 +477,7 @@ router.post(
         ];
         const stream = await openrouter.chat.completions.create(
           {
-            model: conversation.model,
+            model: activeModel,
             max_tokens: 8192,
             messages: openRouterMessages,
             stream: true,

@@ -4,11 +4,13 @@ import { z } from "zod/v4";
 import { users } from "./users";
 
 export const DEFAULT_MODEL = "claude-sonnet-4-6";
+export const DEFAULT_CHATBOT_SLUG = "pit-ai";
 
 export const conversations = pgTable("conversations", {
   id: serial("id").primaryKey(),
   title: text("title").notNull(),
   model: text("model").notNull().default(DEFAULT_MODEL),
+  chatbotSlug: text("chatbot_slug"),
   telegramChatId: text("telegram_chat_id").unique(),
   userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
