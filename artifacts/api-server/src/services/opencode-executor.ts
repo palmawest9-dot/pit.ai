@@ -1,14 +1,13 @@
 import { Bot, InputFile } from "grammy";
 import { anthropic as anthropicIntegration } from "@workspace/integrations-anthropic-ai";
 import type Anthropic from "@anthropic-ai/sdk";
-import { eq, asc, desc } from "drizzle-orm";
+import { eq, asc } from "drizzle-orm";
 import { db } from "@workspace/db";
 import { messages } from "@workspace/db";
 import { isAgentConnected, executeTool } from "../agent-ws";
 import { requestApproval } from "../agent-approval";
 
 // ── Loop constants ─────────────────────────────────────────────────────────
-const SLIDING_WINDOW_TURNS = 20;
 const MAX_RECOVER_ATTEMPTS = 3;
 const MAX_TOTAL_ITERATIONS = 40;
 // When the user says "continue" after a previous turn hit the cap, give the
@@ -550,22 +549,18 @@ export async function runOpenCodeLoop({
   const userWantsScreenshot = userAskedForScreenshot(userText);
   const anthropic = anthropicIntegration;
 
-  // Load sliding window: fetch the most recent SLIDING_WINDOW_TURNS * 2
-  // rows (40 messages = 20 full user/assistant turns) in descending order,
-  // then reverse to restore chronological order.
-  const windowRows = await db
+  // Load the full conversation history in chronological order so the model
+  // has complete context regardless of how long the session has been running.
+  const allRows = await db
     .select()
     .from(messages)
     .where(eq(messages.conversationId, convId))
-    .orderBy(desc(messages.createdAt))
-    .limit(SLIDING_WINDOW_TURNS * 2);
+    .orderBy(asc(messages.createdAt));
 
-  const loopMessages: Anthropic.MessageParam[] = windowRows
-    .reverse()
-    .map((m) => ({
-      role: m.role as "user" | "assistant",
-      content: m.content,
-    }));
+  const loopMessages: Anthropic.MessageParam[] = allRows.map((m) => ({
+    role: m.role as "user" | "assistant",
+    content: m.content,
+  }));
 
   // Build augmented system prompt
   const effectiveSystem = systemPrompt.trim() || DEFAULT_SYSTEM_PROMPT;
