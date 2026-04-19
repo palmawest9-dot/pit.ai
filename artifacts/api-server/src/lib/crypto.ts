@@ -66,7 +66,7 @@ export function decryptKey(ciphertext: string): string {
   if (iv.length !== IV_LENGTH || tag.length !== TAG_LENGTH) {
     throw new Error("Invalid ciphertext dimensions");
   }
-  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv);
+  const decipher = crypto.createDecipheriv(ALGORITHM, key, iv, { authTagLength: TAG_LENGTH });
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString("utf8");
 }
