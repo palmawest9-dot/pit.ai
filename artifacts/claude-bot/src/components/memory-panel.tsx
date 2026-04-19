@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Brain, Loader2, X } from "lucide-react";
+import { Brain, Loader2, X, Pencil } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 const MAX_MEMORY = 1500;
 
 type MemoryResponse = { memory: string };
+type Mode = "view" | "edit" | "confirmClear";
 
 export function MemoryPanel({ onClose }: { onClose: () => void }) {
   const { toast } = useToast();
@@ -12,6 +13,7 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
   const [original, setOriginal] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [mode, setMode] = useState<Mode>("view");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -30,11 +32,16 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
         if (mounted) setLoading(false);
       }
     })();
-    setTimeout(() => textareaRef.current?.focus(), 80);
     return () => {
       mounted = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (mode === "edit") {
+      setTimeout(() => textareaRef.current?.focus(), 60);
+    }
+  }, [mode]);
 
   const isDirty = draft !== original;
   const hasMemory = original.trim().length > 0;
@@ -52,8 +59,8 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
       const data = (await res.json()) as MemoryResponse;
       setDraft(data.memory ?? "");
       setOriginal(data.memory ?? "");
+      setMode("view");
       toast({ title: "Memory saved", duration: 2500 });
-      onClose();
     } catch {
       toast({ title: "Failed to save memory", variant: "destructive", duration: 3000 });
     } finally {
@@ -61,7 +68,7 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const handleClear = async () => {
+  const handleClearConfirmed = async () => {
     setSaving(true);
     try {
       const res = await fetch("/api/memory", {
@@ -71,13 +78,18 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
       if (!res.ok) throw new Error("clear failed");
       setDraft("");
       setOriginal("");
+      setMode("view");
       toast({ title: "Memory cleared", duration: 2500 });
-      onClose();
     } catch {
       toast({ title: "Failed to clear memory", variant: "destructive", duration: 3000 });
     } finally {
       setSaving(false);
     }
+  };
+
+  const cancelEdit = () => {
+    setDraft(original);
+    setMode("view");
   };
 
   return (
@@ -123,6 +135,87 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
           <div className="flex justify-center py-6">
             <Loader2 className="w-4 h-4 animate-spin text-white/40" />
           </div>
+        ) : mode === "view" ? (
+          <>
+            <div
+              className="text-sm text-white/85 leading-relaxed whitespace-pre-wrap min-h-[140px]"
+              style={{
+                background: "rgba(255,255,255,0.04)",
+                border: "1px solid rgba(255,255,255,0.08)",
+                borderRadius: "12px",
+                padding: "10px 12px",
+                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+              }}
+              data-testid="text-memory-view"
+            >
+              {hasMemory ? (
+                original
+              ) : (
+                <span className="text-white/35 italic">
+                  (empty — I'll learn things about you as we chat)
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              {hasMemory && (
+                <button
+                  onClick={() => setMode("confirmClear")}
+                  className="text-xs text-white/35 hover:text-red-400 transition-colors px-1"
+                  data-testid="button-memory-clear"
+                >
+                  Clear
+                </button>
+              )}
+              <div className="flex-1" />
+              <button
+                onClick={() => setMode("edit")}
+                data-testid="button-memory-edit"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-white transition-all hover:brightness-110 active:scale-[0.98] flex items-center gap-1.5"
+                style={{
+                  background: "linear-gradient(135deg, #db2777, #ec4899)",
+                  border: "1px solid rgba(236,72,153,0.4)",
+                  boxShadow:
+                    "inset 0 1px 0 rgba(255,255,255,0.18), 0 6px 18px rgba(219,39,119,0.3)",
+                }}
+              >
+                <Pencil className="w-3 h-3" /> Edit
+              </button>
+            </div>
+          </>
+        ) : mode === "confirmClear" ? (
+          <>
+            <p className="text-xs text-white/75 leading-relaxed py-2">
+              Clear everything I know about you? This can't be undone.
+            </p>
+            <div className="flex items-center gap-2 justify-end">
+              <button
+                onClick={() => setMode("view")}
+                disabled={saving}
+                className="px-3 py-1.5 rounded-lg text-xs text-white/60 hover:text-white/85 transition-colors"
+                style={{
+                  background: "rgba(255,255,255,0.05)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                }}
+                data-testid="button-memory-clear-cancel"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleClearConfirmed}
+                disabled={saving}
+                data-testid="button-memory-clear-confirm"
+                className="px-3 py-1.5 rounded-lg text-xs font-medium text-white transition-all hover:brightness-110 disabled:opacity-50"
+                style={{
+                  background: "linear-gradient(135deg, #b91c1c, #ef4444)",
+                  border: "1px solid rgba(239,68,68,0.4)",
+                  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.18), 0 6px 18px rgba(185,28,28,0.3)",
+                }}
+              >
+                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : "Clear memory"}
+              </button>
+            </div>
+          </>
         ) : (
           <>
             <textarea
@@ -130,7 +223,7 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
               value={draft}
               onChange={(e) => setDraft(e.target.value.slice(0, MAX_MEMORY))}
               placeholder="(empty — I'll learn things as we chat)"
-              className="w-full bg-transparent text-sm text-white/85 placeholder-white/25 outline-none leading-relaxed resize-none min-h-[160px] transition-shadow"
+              className="w-full bg-transparent text-sm text-white/85 placeholder-white/25 outline-none leading-relaxed resize-none min-h-[160px]"
               style={{
                 background: "rgba(255,255,255,0.04)",
                 border: "1px solid rgba(255,255,255,0.09)",
@@ -154,26 +247,17 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
               {draft.length} / {MAX_MEMORY}
             </p>
 
-            <div className="flex items-center gap-2">
-              {hasMemory && (
-                <button
-                  onClick={handleClear}
-                  disabled={saving}
-                  className="text-xs text-white/35 hover:text-red-400 transition-colors px-1"
-                  data-testid="button-memory-clear"
-                >
-                  Clear
-                </button>
-              )}
-              <div className="flex-1" />
+            <div className="flex items-center gap-2 justify-end">
               <button
-                onClick={onClose}
+                onClick={cancelEdit}
+                disabled={saving}
                 className="px-3 py-1.5 rounded-lg text-xs text-white/55 hover:text-white/85 transition-colors"
                 style={{
                   background: "rgba(255,255,255,0.05)",
                   border: "1px solid rgba(255,255,255,0.08)",
                   boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
                 }}
+                data-testid="button-memory-edit-cancel"
               >
                 Cancel
               </button>

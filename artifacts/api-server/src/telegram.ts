@@ -406,6 +406,7 @@ export function startTelegramBot() {
       { command: "reset",  description: "Clear conversation history" },
       { command: "stop",   description: "Stop the current task" },
       { command: "link",   description: "Link this chat to a Pit AI account" },
+      { command: "memory", description: "View / edit what I remember about you" },
     ])
     .catch((err) => console.error("[Telegram] setMyCommands failed:", err));
 
@@ -629,8 +630,36 @@ export function startTelegramBot() {
       awaitingMemoryEdit.delete(chatId);
     }
 
-    // Handle /memory — show current memory + inline Edit / Clear buttons.
+    // Handle /memory — view, set, or clear what the bot remembers.
+    //   /memory                    → show current memory + Edit/Clear buttons
+    //   /memory set <text>         → replace memory inline
+    //   /memory clear              → wipe memory
     if (text === "/memory" || text.startsWith("/memory ") || text.startsWith("/memory@")) {
+      const afterCmd = text.replace(/^\/memory(@\S+)?\s*/i, "").trim();
+
+      if (afterCmd.toLowerCase() === "clear") {
+        await clearMemory(boundUserId);
+        await ctx.reply("🧠 <b>Memory cleared.</b>", { parse_mode: "HTML" });
+        return;
+      }
+
+      if (/^set(\s|$)/i.test(afterCmd)) {
+        const newMem = afterCmd.replace(/^set\s*/i, "").trim();
+        if (!newMem) {
+          await ctx.reply(
+            "Usage: <code>/memory set &lt;what you want me to remember&gt;</code>",
+            { parse_mode: "HTML" }
+          );
+          return;
+        }
+        const saved = await setMemory(boundUserId, newMem);
+        await ctx.reply(
+          `✅ <b>Memory updated.</b>\n\n<pre>${escapeHtml(saved)}</pre>`,
+          { parse_mode: "HTML" }
+        );
+        return;
+      }
+
       const memory = await getMemory(boundUserId);
       await ctx.reply(buildMemoryView(memory), {
         parse_mode: "HTML",
