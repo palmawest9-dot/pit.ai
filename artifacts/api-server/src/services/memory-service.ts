@@ -1,5 +1,5 @@
 import { eq, sql } from "drizzle-orm";
-import { db, userMemories } from "@workspace/db";
+import { db, userMemories, userStats } from "@workspace/db";
 import { anthropic as anthropicIntegration } from "@workspace/integrations-anthropic-ai";
 import { openai as openaiReplitClient } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClient } from "@workspace/integrations-gemini-ai";
@@ -140,6 +140,41 @@ export async function clearMemory(userId: number): Promise<void> {
     .update(userMemories)
     .set({ memory: "", updatedAt: new Date() })
     .where(eq(userMemories.userId, userId));
+}
+
+/**
+ * New user_stats table — separate from user_memories so message activity can
+ * be tracked independently from memory content. Returns sensible defaults if
+ * the row doesn't exist yet.
+ */
+export async function getUserStats(
+  userId: number,
+): Promise<{ messageCount: number; lastSeen: Date | null }> {
+  const [row] = await db
+    .select()
+    .from(userStats)
+    .where(eq(userStats.userId, userId));
+  return {
+    messageCount: row?.messageCount ?? 0,
+    lastSeen: row?.lastSeen ?? null,
+  };
+}
+
+/**
+ * Upsert: bumps message_count by 1 and refreshes last_seen to now().
+ * Called from fireAndForgetMemoryUpdate after every assistant reply.
+ */
+export async function bumpUserStats(userId: number): Promise<void> {
+  await db
+    .insert(userStats)
+    .values({ userId, messageCount: 1, lastSeen: new Date() })
+    .onConflictDoUpdate({
+      target: userStats.userId,
+      set: {
+        messageCount: sql`${userStats.messageCount} + 1`,
+        lastSeen: new Date(),
+      },
+    });
 }
 
 export async function incrementMessageCount(userId: number): Promise<void> {
@@ -301,6 +336,10 @@ export function fireAndForgetMemoryUpdate(
   // Always count the message — that stat is independent of the privacy
   // toggle and powers the memory dashboard.
   void incrementMessageCount(userId).catch(() => {});
+  // New user_stats table: bumps message_count + refreshes last_seen.
+  void bumpUserStats(userId).catch((err) =>
+    console.error("[memory] bumpUserStats failed:", err),
+  );
   void (async () => {
     try {
       const enabled = await getAutoMemoryEnabled(userId);

@@ -6,6 +6,7 @@ import admin2Router from "./admin2/index";
 import linkRouter from "./link";
 import anthropicRouter from "./anthropic/index";
 import memoryRouter from "./memory";
+import memoryPublicRouter from "./memory-public";
 import claudeProxyRouter from "./claude-proxy";
 import { requireAuth } from "../middlewares/require-auth";
 
@@ -15,6 +16,7 @@ const router: IRouter = Router();
 router.use(healthRouter);
 router.use(authRouter);
 router.use(claudeProxyRouter);
+router.use(memoryPublicRouter);
 
 // Authenticated
 router.use(linkRouter);

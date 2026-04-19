@@ -6,6 +6,7 @@ import {
   clearMemory,
   getAutoMemoryEnabled,
   setAutoMemoryEnabled,
+  getUserStats,
 } from "../services/memory-service";
 
 const router: IRouter = Router();
@@ -20,11 +21,17 @@ const PatchMemoryBody = z.object({
 
 router.get("/memory", async (req, res) => {
   const userId = req.userId!;
-  const [memory, autoEnabled] = await Promise.all([
+  const [memory, autoEnabled, stats] = await Promise.all([
     getMemory(userId),
     getAutoMemoryEnabled(userId),
+    getUserStats(userId),
   ]);
-  res.json({ memory, autoEnabled });
+  res.json({
+    memory,
+    autoEnabled,
+    messageCount: stats.messageCount,
+    lastSeen: stats.lastSeen,
+  });
 });
 
 router.put("/memory", async (req, res) => {
