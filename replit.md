@@ -103,6 +103,19 @@ The server starts without most of these (logs warnings), except `PORT` and optio
 
 ---
 
+## Memory Extraction
+
+`artifacts/api-server/src/services/memory-service.ts` runs a small background extractor after each assistant reply to update what the bot knows about the user.
+
+- The extractor is **provider-matched**: it routes through the same vendor that produced the reply, so a user chatting with GPT-4o or Gemini for privacy reasons never has their snippet sent to Anthropic.
+  - Claude models → `claude-haiku-4-5` via the Anthropic integration
+  - `openai/*` (excluding free OpenRouter models) → `gpt-4o-mini` via the OpenAI integration
+  - `google/*` → `gemini-2.5-flash` via the Gemini integration
+  - Free OpenRouter models / fallback → `openai/gpt-oss-120b:free` via OpenRouter
+- Callers pass the active model id to `fireAndForgetMemoryUpdate(userId, userMessage, reply, replyModel)`. If `replyModel` is omitted it defaults to the Anthropic Haiku extractor (legacy behaviour).
+
+---
+
 ## Admin Panel (/admin2)
 
 The admin dashboard at `/admin2/*` in `artifacts/claude-bot` is a separate React SPA gated by `AdminGuard`.

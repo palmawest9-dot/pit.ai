@@ -762,7 +762,7 @@ export function startTelegramBot() {
         role: "assistant",
         content: reply,
       });
-      fireAndForgetMemoryUpdate(boundUserId, text, reply);
+      fireAndForgetMemoryUpdate(boundUserId, text, reply, conv.model);
 
       for (const chunk of splitMessage(reply)) {
         await ctx.reply(chunk);
@@ -879,7 +879,7 @@ export function startTelegramBot() {
         role: "assistant",
         content: reply,
       });
-      fireAndForgetMemoryUpdate(boundUserId, transcription, reply);
+      fireAndForgetMemoryUpdate(boundUserId, transcription, reply, conv.model);
 
       for (const chunk of splitMessage(reply)) {
         await ctx.reply(chunk);
@@ -1021,7 +1021,7 @@ export function startTelegramBot() {
         role: "assistant",
         content: reply,
       });
-      fireAndForgetMemoryUpdate(boundUserId, caption || "[photo]", reply);
+      fireAndForgetMemoryUpdate(boundUserId, caption || "[photo]", reply, conv.model);
 
       for (const chunk of splitMessage(reply)) {
         await ctx.reply(chunk);
@@ -1310,7 +1310,7 @@ export function startTelegramBot() {
         role: "assistant",
         content: reply,
       });
-      fireAndForgetMemoryUpdate(boundUserId, userMessageContent, reply);
+      fireAndForgetMemoryUpdate(boundUserId, userMessageContent, reply, conv.model);
 
       for (const chunk of splitMessage(reply)) {
         await ctx.reply(chunk);

@@ -559,7 +559,7 @@ router.post(
         });
         // Fire-and-forget background memory extraction so the user-facing
         // stream completes immediately. Errors are logged inside the service.
-        fireAndForgetMemoryUpdate(userId, userContent, fullResponse);
+        fireAndForgetMemoryUpdate(userId, userContent, fullResponse, activeModel);
       }
 
       res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
