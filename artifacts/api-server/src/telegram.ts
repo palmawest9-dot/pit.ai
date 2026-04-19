@@ -13,7 +13,6 @@ import { initApprovalHandler } from "./agent-approval";
 import { runOpenCodeLoop, stopRun, STOPPED_SENTINEL } from "./services/opencode-executor";
 import { downloadTelegramFile, transcribeAudio, synthesizeSpeech } from "./services/voice-service";
 import { sendEmail, accountApprovedEmail, accountRejectedEmail } from "./lib/email";
-import pdfParse from "pdf-parse";
 
 const CLAUDE_MODELS = new Set(["claude-sonnet-4-6", "claude-haiku-4-5", "claude-opus-4-6"]);
 const OPENROUTER_FREE_MODELS = new Set(["openai/gpt-oss-120b:free", "minimax/minimax-m2.5:free"]);
@@ -1066,6 +1065,7 @@ export function startTelegramBot() {
             `File: ${fileName}\n\`\`\`\n${textContent.slice(0, 30000)}\n\`\`\``;
         } else if (isPdf) {
           try {
+            const { default: pdfParse } = await import("pdf-parse");
             const pdfData = await pdfParse(fileBuffer);
             const extractedText = pdfData.text.trim();
             if (extractedText.length > 0) {
