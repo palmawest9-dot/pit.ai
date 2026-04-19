@@ -17,6 +17,8 @@ import {
   clearMemory,
   buildMemoryPrefix,
   fireAndForgetMemoryUpdate,
+  getAutoMemoryEnabled,
+  setAutoMemoryEnabled,
 } from "./services/memory-service";
 import { downloadTelegramFile, transcribeAudio, synthesizeSpeech } from "./services/voice-service";
 import { sendEmail, accountApprovedEmail, accountRejectedEmail } from "./lib/email";
@@ -207,26 +209,35 @@ async function getActiveChatbotMaxTokens(model: string): Promise<number> {
 // (that isn't a slash command) becomes the new memory content.
 const awaitingMemoryEdit = new Map<string, number>();
 
-function buildMemoryView(memory: string): string {
+function buildMemoryView(memory: string, autoEnabled: boolean): string {
+  const statusLine = autoEnabled
+    ? `🟢 <b>Auto-learn:</b> on — I'll quietly remember useful facts as we chat.`
+    : `⚪ <b>Auto-learn:</b> off — I only remember what you set with <code>/memory set</code> or the Edit button.`;
   if (!memory.trim()) {
     return (
       `🧠 <b>Pit AI Memory</b>\n\n` +
       `<i>No memory stored yet.</i>\n\n` +
-      `I'll start remembering useful details about you as we chat — your name, ` +
-      `preferences, projects, etc. You can also tap <b>Edit</b> below to set it manually.`
+      `${statusLine}\n\n` +
+      `Tap <b>Edit</b> below to set it manually.`
     );
   }
   return (
     `🧠 <b>Pit AI Memory</b>\n\n` +
     `<pre>${escapeHtml(memory)}</pre>\n\n` +
-    `Tap <b>Edit</b> to rewrite, or <b>Clear</b> to forget everything.`
+    `${statusLine}\n\n` +
+    `Tap <b>Edit</b> to rewrite, <b>Clear</b> to forget everything, or toggle auto-learn below.`
   );
 }
 
-function buildMemoryKeyboard(): InlineKeyboard {
+function buildMemoryKeyboard(autoEnabled: boolean): InlineKeyboard {
   return new InlineKeyboard()
     .text("✏️ Edit", "memory:edit")
-    .text("🗑 Clear", "memory:clear");
+    .text("🗑 Clear", "memory:clear")
+    .row()
+    .text(
+      autoEnabled ? "🔕 Turn auto-learn off" : "🔔 Turn auto-learn on",
+      autoEnabled ? "memory:auto_off" : "memory:auto_on",
+    );
 }
 
 async function getBoundUserId(chatId: string): Promise<number | null> {
@@ -465,8 +476,13 @@ export function startTelegramBot() {
       return;
     }
 
-    // ── Memory: Edit / Clear inline buttons from /memory ────────────────────
-    if (data === "memory:edit" || data === "memory:clear") {
+    // ── Memory: Edit / Clear / auto-learn toggle inline buttons ────────────
+    if (
+      data === "memory:edit" ||
+      data === "memory:clear" ||
+      data === "memory:auto_on" ||
+      data === "memory:auto_off"
+    ) {
       await ctx.answerCallbackQuery().catch(() => {});
       const cbChatId = String(ctx.callbackQuery.message?.chat.id ?? ctx.chat?.id ?? "");
       if (!cbChatId) return;
@@ -482,6 +498,23 @@ export function startTelegramBot() {
           await ctx.editMessageText("🧠 <b>Memory cleared.</b>", { parse_mode: "HTML" });
         } catch {
           await ctx.reply("🧠 Memory cleared.");
+        }
+      } else if (data === "memory:auto_on" || data === "memory:auto_off") {
+        const enabled = data === "memory:auto_on";
+        await setAutoMemoryEnabled(cbUserId, enabled);
+        const memory = await getMemory(cbUserId);
+        try {
+          await ctx.editMessageText(buildMemoryView(memory, enabled), {
+            parse_mode: "HTML",
+            reply_markup: buildMemoryKeyboard(enabled),
+          });
+        } catch {
+          await ctx.reply(
+            enabled
+              ? "🔔 Auto-learn turned <b>on</b>."
+              : "🔕 Auto-learn turned <b>off</b>. I won't silently learn from our chats anymore.",
+            { parse_mode: "HTML" },
+          );
         }
       } else {
         awaitingMemoryEdit.set(cbChatId, cbUserId);
@@ -634,12 +667,26 @@ export function startTelegramBot() {
     //   /memory                    → show current memory + Edit/Clear buttons
     //   /memory set <text>         → replace memory inline
     //   /memory clear              → wipe memory
+    //   /memory on  | /memory off  → toggle silent background learning
     if (text === "/memory" || text.startsWith("/memory ") || text.startsWith("/memory@")) {
       const afterCmd = text.replace(/^\/memory(@\S+)?\s*/i, "").trim();
+      const lower = afterCmd.toLowerCase();
 
-      if (afterCmd.toLowerCase() === "clear") {
+      if (lower === "clear") {
         await clearMemory(boundUserId);
         await ctx.reply("🧠 <b>Memory cleared.</b>", { parse_mode: "HTML" });
+        return;
+      }
+
+      if (lower === "off" || lower === "on") {
+        const enabled = lower === "on";
+        await setAutoMemoryEnabled(boundUserId, enabled);
+        await ctx.reply(
+          enabled
+            ? "🔔 Auto-learn turned <b>on</b>. I'll quietly remember useful facts as we chat."
+            : "🔕 Auto-learn turned <b>off</b>. I won't silently learn from our chats anymore — use <code>/memory set</code> to add facts manually.",
+          { parse_mode: "HTML" }
+        );
         return;
       }
 
@@ -660,10 +707,13 @@ export function startTelegramBot() {
         return;
       }
 
-      const memory = await getMemory(boundUserId);
-      await ctx.reply(buildMemoryView(memory), {
+      const [memory, autoEnabled] = await Promise.all([
+        getMemory(boundUserId),
+        getAutoMemoryEnabled(boundUserId),
+      ]);
+      await ctx.reply(buildMemoryView(memory, autoEnabled), {
         parse_mode: "HTML",
-        reply_markup: buildMemoryKeyboard(),
+        reply_markup: buildMemoryKeyboard(autoEnabled),
       });
       return;
     }

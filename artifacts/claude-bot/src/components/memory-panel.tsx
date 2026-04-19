@@ -4,13 +4,15 @@ import { useToast } from "@/hooks/use-toast";
 
 const MAX_MEMORY = 1500;
 
-type MemoryResponse = { memory: string };
+type MemoryResponse = { memory: string; autoEnabled: boolean };
 type Mode = "view" | "edit" | "confirmClear";
 
 export function MemoryPanel({ onClose }: { onClose: () => void }) {
   const { toast } = useToast();
   const [draft, setDraft] = useState("");
   const [original, setOriginal] = useState("");
+  const [autoEnabled, setAutoEnabled] = useState(true);
+  const [autoSaving, setAutoSaving] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [mode, setMode] = useState<Mode>("view");
@@ -26,6 +28,7 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
         if (!mounted) return;
         setDraft(data.memory ?? "");
         setOriginal(data.memory ?? "");
+        setAutoEnabled(data.autoEnabled ?? true);
       } catch {
         /* ignore */
       } finally {
@@ -36,6 +39,37 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
       mounted = false;
     };
   }, []);
+
+  const handleToggleAuto = async () => {
+    const next = !autoEnabled;
+    setAutoSaving(true);
+    // Optimistic
+    setAutoEnabled(next);
+    try {
+      const res = await fetch("/api/memory", {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ autoEnabled: next }),
+      });
+      if (!res.ok) throw new Error("toggle failed");
+      const data = (await res.json()) as MemoryResponse;
+      setAutoEnabled(data.autoEnabled ?? next);
+      toast({
+        title: next ? "Auto-learn turned on" : "Auto-learn turned off",
+        description: next
+          ? "I'll quietly remember useful facts as we chat."
+          : "I'll only remember what you write here manually.",
+        duration: 3000,
+      });
+    } catch {
+      // Roll back on failure
+      setAutoEnabled(!next);
+      toast({ title: "Failed to update setting", variant: "destructive", duration: 3000 });
+    } finally {
+      setAutoSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (mode === "edit") {
@@ -128,8 +162,54 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
         </div>
 
         <p className="text-[11px] text-white/45 leading-snug">
-          Facts every model remembers about you across chats &amp; Telegram. I update this automatically as we talk.
+          Facts every model remembers about you across chats &amp; Telegram.
+          {autoEnabled
+            ? " I update this automatically as we talk."
+            : " Auto-learn is off — I'll only remember what you set here."}
         </p>
+
+        {/* Auto-learn toggle */}
+        <div
+          className="flex items-center justify-between gap-3 rounded-xl px-3 py-2 relative"
+          style={{
+            background: "rgba(255,255,255,0.04)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+          }}
+        >
+          <div className="flex flex-col min-w-0">
+            <p className="text-[11px] font-semibold text-white/80">Auto-learn</p>
+            <p className="text-[10px] text-white/40 leading-snug">
+              Let Pit AI quietly extract facts after each reply.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autoEnabled}
+            disabled={autoSaving || loading}
+            onClick={handleToggleAuto}
+            data-testid="switch-memory-auto"
+            className="relative shrink-0 w-9 h-5 rounded-full transition-colors duration-200 disabled:opacity-50"
+            style={{
+              background: autoEnabled
+                ? "linear-gradient(135deg, #db2777, #ec4899)"
+                : "rgba(255,255,255,0.12)",
+              border: "1px solid rgba(255,255,255,0.10)",
+              boxShadow: autoEnabled
+                ? "inset 0 1px 0 rgba(255,255,255,0.18), 0 4px 12px rgba(219,39,119,0.28)"
+                : "inset 0 1px 0 rgba(255,255,255,0.06)",
+            }}
+          >
+            <span
+              className="absolute top-[1px] w-[17px] h-[17px] rounded-full bg-white transition-transform duration-200"
+              style={{
+                transform: autoEnabled ? "translateX(19px)" : "translateX(1px)",
+                boxShadow: "0 1px 3px rgba(0,0,0,0.35)",
+              }}
+            />
+          </button>
+        </div>
 
         {loading ? (
           <div className="flex justify-center py-6">

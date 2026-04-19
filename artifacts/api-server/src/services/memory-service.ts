@@ -94,6 +94,33 @@ export async function getMemory(userId: number): Promise<string> {
   return row?.memory ?? "";
 }
 
+/**
+ * Whether silent background extraction is enabled for this user.
+ * New users default to `true` (no row yet → opt-in by default).
+ */
+export async function getAutoMemoryEnabled(userId: number): Promise<boolean> {
+  const [row] = await db
+    .select({ autoEnabled: userMemories.autoEnabled })
+    .from(userMemories)
+    .where(eq(userMemories.userId, userId));
+  return row?.autoEnabled ?? true;
+}
+
+export async function setAutoMemoryEnabled(
+  userId: number,
+  enabled: boolean,
+): Promise<boolean> {
+  const [row] = await db
+    .insert(userMemories)
+    .values({ userId, autoEnabled: enabled, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: userMemories.userId,
+      set: { autoEnabled: enabled, updatedAt: new Date() },
+    })
+    .returning({ autoEnabled: userMemories.autoEnabled });
+  return row?.autoEnabled ?? enabled;
+}
+
 export async function setMemory(userId: number, memory: string): Promise<string> {
   const trimmed = memory.trim().slice(0, MEMORY_MAX_CHARS);
   // Upsert: insert if absent, update if present.
@@ -271,8 +298,16 @@ export function fireAndForgetMemoryUpdate(
   assistantReply: string,
   replyModel?: string | null,
 ): void {
-  void extractAndUpdateMemory(userId, userMessage, assistantReply, replyModel).catch((err) =>
-    console.error("[memory] background update failed:", err),
-  );
+  // Always count the message — that stat is independent of the privacy
+  // toggle and powers the memory dashboard.
   void incrementMessageCount(userId).catch(() => {});
+  void (async () => {
+    try {
+      const enabled = await getAutoMemoryEnabled(userId);
+      if (!enabled) return; // user opted out of silent learning
+      await extractAndUpdateMemory(userId, userMessage, assistantReply, replyModel);
+    } catch (err) {
+      console.error("[memory] background update failed:", err);
+    }
+  })();
 }

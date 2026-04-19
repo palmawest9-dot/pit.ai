@@ -113,6 +113,9 @@ The server starts without most of these (logs warnings), except `PORT` and optio
   - `google/*` → `gemini-2.5-flash` via the Gemini integration
   - Free OpenRouter models / fallback → `openai/gpt-oss-120b:free` via OpenRouter
 - Callers pass the active model id to `fireAndForgetMemoryUpdate(userId, userMessage, reply, replyModel)`. If `replyModel` is omitted it defaults to the Anthropic Haiku extractor (legacy behaviour).
+- **Per-user opt-out**: `user_memories.auto_enabled` (boolean, default `true`) gates the silent extractor. When a user toggles it off, `fireAndForgetMemoryUpdate` skips extraction entirely (still increments `messageCount`) but the manual flows (`/memory set`, web Edit) keep working.
+  - Web: `MemoryPanel` exposes a switch wired to `PATCH /api/memory { autoEnabled }`. `GET /api/memory` returns `{ memory, autoEnabled }`.
+  - Telegram: `/memory off` and `/memory on` toggle it from the command line, and the `/memory` inline keyboard has a "Turn auto-learn on/off" button. The view also shows the current status.
 
 ---
 

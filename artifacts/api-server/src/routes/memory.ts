@@ -1,6 +1,12 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { getMemory, setMemory, clearMemory } from "../services/memory-service";
+import {
+  getMemory,
+  setMemory,
+  clearMemory,
+  getAutoMemoryEnabled,
+  setAutoMemoryEnabled,
+} from "../services/memory-service";
 
 const router: IRouter = Router();
 
@@ -8,10 +14,17 @@ const PutMemoryBody = z.object({
   memory: z.string().max(1500),
 });
 
+const PatchMemoryBody = z.object({
+  autoEnabled: z.boolean(),
+});
+
 router.get("/memory", async (req, res) => {
   const userId = req.userId!;
-  const memory = await getMemory(userId);
-  res.json({ memory });
+  const [memory, autoEnabled] = await Promise.all([
+    getMemory(userId),
+    getAutoMemoryEnabled(userId),
+  ]);
+  res.json({ memory, autoEnabled });
 });
 
 router.put("/memory", async (req, res) => {
@@ -21,14 +34,30 @@ router.put("/memory", async (req, res) => {
     res.status(400).json({ error: "Invalid memory payload" });
     return;
   }
-  const updated = await setMemory(userId, parsed.data.memory);
-  res.json({ memory: updated });
+  const [updated, autoEnabled] = await Promise.all([
+    setMemory(userId, parsed.data.memory),
+    getAutoMemoryEnabled(userId),
+  ]);
+  res.json({ memory: updated, autoEnabled });
+});
+
+router.patch("/memory", async (req, res) => {
+  const userId = req.userId!;
+  const parsed = PatchMemoryBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid memory settings payload" });
+    return;
+  }
+  const autoEnabled = await setAutoMemoryEnabled(userId, parsed.data.autoEnabled);
+  const memory = await getMemory(userId);
+  res.json({ memory, autoEnabled });
 });
 
 router.delete("/memory", async (req, res) => {
   const userId = req.userId!;
   await clearMemory(userId);
-  res.json({ memory: "" });
+  const autoEnabled = await getAutoMemoryEnabled(userId);
+  res.json({ memory: "", autoEnabled });
 });
 
 export default router;
