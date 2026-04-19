@@ -40,6 +40,19 @@ pnpm --filter @workspace/api-spec run codegen      # regenerate API hooks and Zo
 pnpm --filter @workspace/db run push               # push DB schema (dev only, uses NEON_DATABASE_URL)
 pnpm --filter @workspace/api-server run dev        # run API server locally (port from PORT env)
 pnpm --filter @workspace/claude-bot run dev        # run React frontend (port 18689)
+pnpm --filter @workspace/api-server run build:prod # PRODUCTION build: builds React frontend then API server
+```
+
+## API / Frontend Routing — Dev vs Production
+
+**Development**: Two separate processes. The Vite dev server (port 18689) has a `/api` proxy in `vite.config.ts` that forwards all `/api/*` requests to the Express server on port 8080. Cookies are same-origin and work correctly.
+
+**Production (deployed)**: The Express API server (`artifacts/api-server`) also serves the React frontend static files from `artifacts/claude-bot/dist/public`. This means **only the API server needs to be deployed** — it handles both the API (`/api/*`) and the UI (`/*`) from a single port. No proxy or cross-origin cookie issues regardless of where the app is deployed.
+
+To build for production:
+```bash
+pnpm --filter @workspace/api-server run build:prod
+# then start with: NODE_ENV=production pnpm --filter @workspace/api-server run start
 ```
 
 ---
