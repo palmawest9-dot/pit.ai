@@ -11,6 +11,13 @@ void users;
 import { isAgentConnected } from "./agent-ws";
 import { initApprovalHandler } from "./agent-approval";
 import { runOpenCodeLoop, stopRun, STOPPED_SENTINEL } from "./services/opencode-executor";
+import {
+  getMemory,
+  setMemory,
+  clearMemory,
+  buildMemoryPrefix,
+  fireAndForgetMemoryUpdate,
+} from "./services/memory-service";
 import { downloadTelegramFile, transcribeAudio, synthesizeSpeech } from "./services/voice-service";
 import { sendEmail, accountApprovedEmail, accountRejectedEmail } from "./lib/email";
 
@@ -194,6 +201,34 @@ async function getActiveChatbotMaxTokens(model: string): Promise<number> {
   return Math.min(configured, getModelMaxTokens(model));
 }
 
+// ── Memory edit state ──────────────────────────────────────────────────────
+// When a user taps "Edit" on the /memory inline keyboard, we mark their chat
+// as "awaiting memory edit" and the very next plain text message they send
+// (that isn't a slash command) becomes the new memory content.
+const awaitingMemoryEdit = new Map<string, number>();
+
+function buildMemoryView(memory: string): string {
+  if (!memory.trim()) {
+    return (
+      `🧠 <b>Pit AI Memory</b>\n\n` +
+      `<i>(empty)</i>\n\n` +
+      `I'll start remembering useful details about you as we chat — your name, ` +
+      `preferences, projects, etc. You can also tap <b>Edit</b> below to set it manually.`
+    );
+  }
+  return (
+    `🧠 <b>Pit AI Memory</b>\n\n` +
+    `<pre>${escapeHtml(memory)}</pre>\n\n` +
+    `Tap <b>Edit</b> to rewrite, or <b>Clear</b> to forget everything.`
+  );
+}
+
+function buildMemoryKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("✏️ Edit", "memory:edit")
+    .text("🗑 Clear", "memory:clear");
+}
+
 async function getBoundUserId(chatId: string): Promise<number | null> {
   // Only return a userId if the bound user exists AND is active.
   // Pending/rejected/deleted users must be treated as unlinked.
@@ -255,8 +290,14 @@ async function simpleChat(
   model: string,
   systemPrompt: string,
   maxTokens?: number,
+  userMemory: string = "",
 ): Promise<string> {
   const resolvedMaxTokens = maxTokens ?? getModelMaxTokens(model);
+  // Prepend per-user memory once so every downstream provider sees it.
+  const memoryPrefix = buildMemoryPrefix(userMemory);
+  if (memoryPrefix) {
+    systemPrompt = systemPrompt ? memoryPrefix + systemPrompt : memoryPrefix.trim();
+  }
   const allMessages = await db
     .select()
     .from(messages)
@@ -423,6 +464,33 @@ export function startTelegramBot() {
       return;
     }
 
+    // ── Memory: Edit / Clear inline buttons from /memory ────────────────────
+    if (data === "memory:edit" || data === "memory:clear") {
+      await ctx.answerCallbackQuery().catch(() => {});
+      const cbChatId = String(ctx.callbackQuery.message?.chat.id ?? ctx.chat?.id ?? "");
+      if (!cbChatId) return;
+      const cbUserId = await getBoundUserId(cbChatId);
+      if (!cbUserId) {
+        await ctx.reply(UNLINKED_HINT_EN, { parse_mode: "HTML" });
+        return;
+      }
+      if (data === "memory:clear") {
+        await clearMemory(cbUserId);
+        awaitingMemoryEdit.delete(cbChatId);
+        try {
+          await ctx.editMessageText("🧠 <b>Memory cleared.</b>", { parse_mode: "HTML" });
+        } catch {
+          await ctx.reply("🧠 Memory cleared.");
+        }
+      } else {
+        awaitingMemoryEdit.set(cbChatId, cbUserId);
+        await ctx.reply(
+          "✏️ Send your new memory as a single message. It replaces everything I currently know about you. Send any /command to cancel."
+        );
+      }
+      return;
+    }
+
     // ── Page switch (More models / Back) ────────────────────────────────────
     if (data.startsWith("model_page:")) {
       await ctx.answerCallbackQuery().catch(() => {});
@@ -538,12 +606,37 @@ export function startTelegramBot() {
     }
 
     // Gate: every other message requires an active binding.
-    {
-      const boundUserId = await getBoundUserId(chatId);
-      if (!boundUserId) {
-        await ctx.reply(UNLINKED_HINT_EN, { parse_mode: "HTML" });
-        return;
-      }
+    const boundUserId = await getBoundUserId(chatId);
+    if (!boundUserId) {
+      await ctx.reply(UNLINKED_HINT_EN, { parse_mode: "HTML" });
+      return;
+    }
+
+    // ── Memory edit state: if the user just tapped "Edit" on /memory, the
+    // next non-command text message becomes the new memory contents.
+    if (awaitingMemoryEdit.has(chatId) && !text.startsWith("/")) {
+      const editingUserId = awaitingMemoryEdit.get(chatId)!;
+      awaitingMemoryEdit.delete(chatId);
+      const saved = await setMemory(editingUserId, text);
+      await ctx.reply(
+        `✅ <b>Memory updated.</b>\n\n<pre>${escapeHtml(saved || "(empty)")}</pre>`,
+        { parse_mode: "HTML" }
+      );
+      return;
+    }
+    // Cancel any pending edit if they sent a slash command instead.
+    if (awaitingMemoryEdit.has(chatId) && text.startsWith("/")) {
+      awaitingMemoryEdit.delete(chatId);
+    }
+
+    // Handle /memory — show current memory + inline Edit / Clear buttons.
+    if (text === "/memory" || text.startsWith("/memory ") || text.startsWith("/memory@")) {
+      const memory = await getMemory(boundUserId);
+      await ctx.reply(buildMemoryView(memory), {
+        parse_mode: "HTML",
+        reply_markup: buildMemoryKeyboard(),
+      });
+      return;
     }
 
     // Handle /model — show inline keyboard of available models
@@ -591,6 +684,7 @@ export function startTelegramBot() {
         getActiveChatbotMaxTokens(conv.model),
       ]);
       const systemPrompt = appSettings.systemPrompt.trim();
+      const userMemory = await getMemory(boundUserId);
 
       // Save user message to DB
       await db.insert(messages).values({
@@ -616,12 +710,13 @@ export function startTelegramBot() {
             chatId,
             userText: text,
             maxTokens: chatbotMaxTokens,
+            userMemory,
           });
         } finally {
           clearInterval(typingInterval);
         }
       } else {
-        reply = await simpleChat(conv.id, conv.model, systemPrompt, chatbotMaxTokens);
+        reply = await simpleChat(conv.id, conv.model, systemPrompt, chatbotMaxTokens, userMemory);
       }
 
       // /stop already replied + persisted the stop marker — bail silently.
@@ -638,6 +733,7 @@ export function startTelegramBot() {
         role: "assistant",
         content: reply,
       });
+      fireAndForgetMemoryUpdate(boundUserId, text, reply);
 
       for (const chunk of splitMessage(reply)) {
         await ctx.reply(chunk);
@@ -706,6 +802,7 @@ export function startTelegramBot() {
         getActiveChatbotMaxTokens(conv.model),
       ]);
       const systemPrompt = appSettings.systemPrompt.trim();
+      const userMemory = await getMemory(boundUserId);
 
       await db.insert(messages).values({
         conversationId: conv.id,
@@ -731,12 +828,13 @@ export function startTelegramBot() {
             chatId,
             userText: transcription,
             maxTokens: chatbotMaxTokens,
+            userMemory,
           });
         } finally {
           clearInterval(typingInterval);
         }
       } else {
-        reply = await simpleChat(conv.id, conv.model, systemPrompt, chatbotMaxTokens);
+        reply = await simpleChat(conv.id, conv.model, systemPrompt, chatbotMaxTokens, userMemory);
       }
 
       // /stop already replied + persisted the stop marker — bail silently.
@@ -752,6 +850,7 @@ export function startTelegramBot() {
         role: "assistant",
         content: reply,
       });
+      fireAndForgetMemoryUpdate(boundUserId, transcription, reply);
 
       for (const chunk of splitMessage(reply)) {
         await ctx.reply(chunk);
@@ -804,6 +903,10 @@ export function startTelegramBot() {
         getActiveChatbotMaxTokens(conv.model),
       ]);
       const systemPrompt = appSettings.systemPrompt.trim();
+      const userMemory = await getMemory(boundUserId);
+      const memorySystemPrompt = userMemory.trim()
+        ? buildMemoryPrefix(userMemory) + systemPrompt
+        : systemPrompt;
 
       // Load prior conversation history before inserting the new message
       const priorMessages = await db
@@ -841,6 +944,7 @@ export function startTelegramBot() {
             chatId,
             userText: caption || "What do you see? Take any relevant actions.",
             maxTokens: chatbotMaxTokens,
+            userMemory,
           });
         } finally {
           clearInterval(typingInterval);
@@ -867,7 +971,7 @@ export function startTelegramBot() {
           model: conv.model,
           max_tokens: chatbotMaxTokens,
           messages: [
-            ...(systemPrompt ? [{ role: "system" as const, content: systemPrompt }] : []),
+            ...(memorySystemPrompt ? [{ role: "system" as const, content: memorySystemPrompt }] : []),
             ...historyMessages,
             { role: "user" as const, content: imageContent },
           ],
@@ -888,6 +992,7 @@ export function startTelegramBot() {
         role: "assistant",
         content: reply,
       });
+      fireAndForgetMemoryUpdate(boundUserId, caption || "[photo]", reply);
 
       for (const chunk of splitMessage(reply)) {
         await ctx.reply(chunk);
@@ -928,6 +1033,10 @@ export function startTelegramBot() {
         getActiveChatbotMaxTokens(conv.model),
       ]);
       const systemPrompt = appSettings.systemPrompt.trim();
+      const userMemory = await getMemory(boundUserId);
+      const memorySystemPrompt = userMemory.trim()
+        ? buildMemoryPrefix(userMemory) + systemPrompt
+        : systemPrompt;
 
       // Determine if the file is human-readable text
       const isTextMime =
@@ -983,7 +1092,7 @@ export function startTelegramBot() {
           const pdfStream = anthropicIntegration.messages.stream({
             model: conv.model,
             max_tokens: chatbotMaxTokens,
-            ...(systemPrompt ? { system: systemPrompt } : {}),
+            ...(memorySystemPrompt ? { system: memorySystemPrompt } : {}),
             messages: [
               ...priorChatMessages,
               {
@@ -1034,6 +1143,7 @@ export function startTelegramBot() {
               chatId,
               userText: enhancedUserText,
               maxTokens: chatbotMaxTokens,
+              userMemory,
             });
           } finally {
             clearInterval(typingInterval);
@@ -1051,6 +1161,7 @@ export function startTelegramBot() {
               chatId,
               userText: enhancedUserText,
               maxTokens: chatbotMaxTokens,
+              userMemory,
             });
           } finally {
             clearInterval(typingInterval);
@@ -1130,14 +1241,14 @@ export function startTelegramBot() {
             ],
             config: {
               maxOutputTokens: chatbotMaxTokens,
-              ...(systemPrompt ? { systemInstruction: systemPrompt } : {}),
+              ...(memorySystemPrompt ? { systemInstruction: memorySystemPrompt } : {}),
             },
           });
           reply = result.text ?? "";
         } else if (conv.model.startsWith("openai/") && !OPENROUTER_FREE_MODELS.has(conv.model)) {
           const openaiModel = conv.model.replace("openai/", "");
-          const openaiMessages = systemPrompt
-            ? [{ role: "system" as const, content: systemPrompt }, ...allForModel]
+          const openaiMessages = memorySystemPrompt
+            ? [{ role: "system" as const, content: memorySystemPrompt }, ...allForModel]
             : allForModel;
           const response = await openaiReplitClient.chat.completions.create({
             model: openaiModel,
@@ -1146,8 +1257,8 @@ export function startTelegramBot() {
           });
           reply = response.choices[0]?.message?.content ?? "";
         } else {
-          const openRouterMessages = systemPrompt
-            ? [{ role: "system" as const, content: systemPrompt }, ...allForModel]
+          const openRouterMessages = memorySystemPrompt
+            ? [{ role: "system" as const, content: memorySystemPrompt }, ...allForModel]
             : allForModel;
           const response = await openrouterClient.chat.completions.create({
             model: conv.model,
@@ -1170,6 +1281,7 @@ export function startTelegramBot() {
         role: "assistant",
         content: reply,
       });
+      fireAndForgetMemoryUpdate(boundUserId, userMessageContent, reply);
 
       for (const chunk of splitMessage(reply)) {
         await ctx.reply(chunk);

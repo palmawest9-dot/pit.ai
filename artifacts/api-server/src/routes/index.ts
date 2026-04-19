@@ -5,6 +5,7 @@ import adminRouter from "./admin";
 import admin2Router from "./admin2/index";
 import linkRouter from "./link";
 import anthropicRouter from "./anthropic/index";
+import memoryRouter from "./memory";
 import claudeProxyRouter from "./claude-proxy";
 import { requireAuth } from "../middlewares/require-auth";
 
@@ -20,5 +21,6 @@ router.use(linkRouter);
 router.use(adminRouter);
 router.use(admin2Router);
 router.use(requireAuth, anthropicRouter);
+router.use(requireAuth, memoryRouter);
 
 export default router;

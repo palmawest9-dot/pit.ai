@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
-  Plus, MessageSquare, Trash2, Loader2, Sparkles, X, Settings, Check, LogOut, Send, Shield, BarChart3,
+  Plus, MessageSquare, Trash2, Loader2, Sparkles, X, Settings, Check, LogOut, Send, Shield, BarChart3, Brain,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useAuthModal } from "@/lib/auth-modal-context";
 import { TelegramLinkPanel } from "@/components/telegram-link-panel";
+import { MemoryPanel } from "@/components/memory-panel";
 import {
   useListAnthropicConversations,
   useCreateAnthropicConversation,
@@ -34,6 +35,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
   const { toast } = useToast();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const { user, logout, status } = useAuth();
   const { requireAuth } = useAuthModal();
   const isAuthed = status === "authenticated";
@@ -453,6 +455,9 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
       {/* Telegram link panel (collapsible) */}
       {isAuthed && linkOpen && <TelegramLinkPanel onClose={() => setLinkOpen(false)} />}
 
+      {/* Memory panel (collapsible) */}
+      {isAuthed && memoryOpen && <MemoryPanel onClose={() => setMemoryOpen(false)} />}
+
       {/* Footer — settings + link + logout (only for signed-in users) */}
       {isAuthed && (
       <div
@@ -491,6 +496,19 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           >
             <Send className="w-3.5 h-3.5 shrink-0" />
             <span className="whitespace-nowrap">Telegram</span>
+          </button>
+          <button
+            onClick={() => setMemoryOpen((v) => !v)}
+            className={cn(
+              "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
+              memoryOpen
+                ? "text-pink-300 bg-pink-500/15"
+                : "text-white/35 hover:text-white/70 hover:bg-white/5"
+            )}
+            data-testid="button-toggle-memory"
+          >
+            <Brain className="w-3.5 h-3.5 shrink-0" />
+            <span className="whitespace-nowrap">Memory</span>
           </button>
           <button
             onClick={() => {

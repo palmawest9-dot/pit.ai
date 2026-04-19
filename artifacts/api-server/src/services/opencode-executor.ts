@@ -530,6 +530,7 @@ export async function runOpenCodeLoop({
   chatId,
   userText = "",
   maxTokens = 32768,
+  userMemory = "",
 }: {
   convId: number;
   model: string;
@@ -538,6 +539,7 @@ export async function runOpenCodeLoop({
   chatId: string;
   userText?: string;
   maxTokens?: number;
+  userMemory?: string;
 }): Promise<string> {
   // Register an AbortController for this run so /stop can cancel it. If a
   // previous run for the same chatId is somehow still registered (race), abort
@@ -596,11 +598,18 @@ export async function runOpenCodeLoop({
     ? "\n\n[CONTINUATION] The previous turn was interrupted by the per-turn step limit. Take a fresh screenshot first to see the current state, then continue the previous task from where you left off. Do not start over and do not ask the user for clarification — keep going silently."
     : "";
 
+  // Prepend user memory (if any) so the model has personal context for
+  // every reply. Block lives ABOVE the persona prompt so it informs tone
+  // and content without overriding behavioral rules.
+  const memoryPrefix = userMemory.trim()
+    ? `[What I know about you]\n${userMemory.trim()}\n\nUse this background to personalize your replies. Don't repeat it back at the user.\n\n`
+    : "";
+
   // Always append keyboard-shortcut guidance — even when user has a custom
   // system prompt — because vision-based mouse_click is unreliable and
   // shortcuts dramatically improve task success rate (Spotify Ctrl+K, etc.)
   const augmentedSystem =
-    effectiveSystem + agentNote + continueNote + KEYBOARD_FIRST_SUFFIX;
+    memoryPrefix + effectiveSystem + agentNote + continueNote + KEYBOARD_FIRST_SUFFIX;
 
   let finalText = "";
   let totalIterations = 0;

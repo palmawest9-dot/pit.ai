@@ -8,6 +8,7 @@ import { anthropic as anthropicClientFromPkg } from "@workspace/integrations-ant
 import { openai as openaiReplitClientFromPkg } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClientFromPkg } from "@workspace/integrations-gemini-ai";
 import { decryptKey } from "../../lib/crypto.js";
+import { getMemory, buildMemoryPrefix, fireAndForgetMemoryUpdate } from "../../services/memory-service.js";
 import {
   CreateAnthropicConversationBody,
   GetAnthropicConversationParams,
@@ -394,6 +395,15 @@ router.post(
       systemPrompt = appSettings.systemPrompt.trim();
     }
 
+    // ── Memory injection: prepend per-user memory to the system prompt so ──
+    // every provider (Claude, GPT-4o, Gemini, OpenRouter) gets the same
+    // background context about the user. Empty memory yields no prefix.
+    const userMemory = await getMemory(userId);
+    const memoryPrefix = buildMemoryPrefix(userMemory);
+    if (memoryPrefix) {
+      systemPrompt = systemPrompt ? memoryPrefix + systemPrompt : memoryPrefix.trim();
+    }
+
     res.setHeader("Content-Type", "text/event-stream");
     res.setHeader("Cache-Control", "no-cache");
     res.setHeader("Connection", "keep-alive");
@@ -547,6 +557,9 @@ router.post(
           role: "assistant",
           content: fullResponse,
         });
+        // Fire-and-forget background memory extraction so the user-facing
+        // stream completes immediately. Errors are logged inside the service.
+        fireAndForgetMemoryUpdate(userId, userContent, fullResponse);
       }
 
       res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
