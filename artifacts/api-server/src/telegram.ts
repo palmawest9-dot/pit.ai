@@ -267,12 +267,13 @@ async function simpleChat(
       role: m.role as "user" | "assistant",
       content: m.content,
     }));
-    const response = await anthropicIntegration.messages.create({
+    const stream = anthropicIntegration.messages.stream({
       model,
       max_tokens: resolvedMaxTokens,
       ...(systemPrompt ? { system: systemPrompt } : {}),
       messages: chatMessages,
     });
+    const response = await stream.finalMessage();
     return response.content
       .filter((b) => b.type === "text")
       .map((b) => (b as Anthropic.TextBlock).text)
@@ -977,7 +978,7 @@ export function startTelegramBot() {
             role: m.role as "user" | "assistant",
             content: m.content,
           }));
-          const response = await anthropicIntegration.messages.create({
+          const pdfStream = anthropicIntegration.messages.stream({
             model: conv.model,
             max_tokens: chatbotMaxTokens,
             ...(systemPrompt ? { system: systemPrompt } : {}),
@@ -1002,7 +1003,8 @@ export function startTelegramBot() {
               },
             ],
           });
-          reply = response.content
+          const pdfResponse = await pdfStream.finalMessage();
+          reply = pdfResponse.content
             .filter((b) => b.type === "text")
             .map((b) => (b as Anthropic.TextBlock).text)
             .join("\n");
