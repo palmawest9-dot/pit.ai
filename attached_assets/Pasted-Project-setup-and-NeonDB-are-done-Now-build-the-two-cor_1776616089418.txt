@@ -1,0 +1,79 @@
+Project setup and NeonDB are done. Now build the two core services.
+
+## services/memoryService.js
+This service ONLY reads/writes memory from NeonDB. It is completely AI-agnostic.
+
+### getMemories(userId)
+- Query user_memories WHERE user_id = userId ORDER BY confidence DESC
+- Return array: [{category, content, confidence}]
+- Return [] if no memories found
+
+### buildMemoryBlock(memories)
+Convert memories into a plain text block that ANY AI model can use in its system prompt:
+
+If memories exist, return:
+"## User context (from memory):
+- name: Rahim
+- language: Prefers Bangla responses
+- goal: Building an AI chatbot platform
+- skill: Intermediate developer
+
+Use this context to personalize your response."
+
+If no memories, return empty string "".
+
+### saveMemories(userId, newMemories, modelUsed)
+- newMemories is array of {category, content, confidence}
+- For each memory with confidence > 0.7:
+  INSERT INTO user_memories (user_id, category, content, confidence)
+  ON CONFLICT (user_id, category) DO UPDATE SET content = EXCLUDED.content, confidence = EXCLUDED.confidence, updated_at = NOW()
+- Keep max 15 memories per user. If over limit, DELETE WHERE id IN (SELECT id FROM user_memories WHERE user_id = userId ORDER BY confidence ASC LIMIT N)
+- Update user_stats: increment message_count, set last_seen = NOW(), set preferred_model = modelUsed
+- Use upsert for user_stats too
+
+### deleteMemories(userId)
+- DELETE FROM user_memories WHERE user_id = userId
+- DELETE FROM user_stats WHERE user_id = userId
+
+---
+
+## services/extractorService.js
+This service uses Claude API ONLY as an internal extraction engine — not for chat. It reads any AI conversation and extracts useful memory from it.
+
+### extractMemory(userId, userMessage, aiReply, existingMemories)
+
+Call Anthropic API (claude-haiku-20240307 — cheap and fast for extraction):
+
+System prompt:
+"You are a memory extraction engine for an AI assistant platform. Your job is to extract useful long-term facts about the user from conversations — regardless of which AI model had the conversation.
+
+Extract ONLY from these categories if clearly stated:
+- name: User full name
+- language: Preferred language for responses
+- goal: What they want to build or achieve
+- skill: Technical level or area of expertise
+- context: Their job, project, or current situation
+- preference: How they like responses (short, detailed, casual, formal)
+- important: Any other critical personal context
+
+Strict rules:
+- IGNORE greetings, thanks, small talk, one-word replies
+- IGNORE generic questions that reveal nothing about the user
+- IGNORE anything already in existing memories unless it is updated info
+- Max 2 memories per extraction
+- Confidence 0.9 = clearly stated fact, 0.7 = implied/inferred
+- Return ONLY valid JSON with no extra text:
+{\"memories\": [{\"category\": \"name\", \"content\": \"Rahim\", \"confidence\": 0.95}]}
+- If nothing useful found: {\"memories\": []}"
+
+User message to Claude:
+"Conversation to analyze:
+User: {userMessage}
+AI Reply: {aiReply}
+
+Already known about this user:
+{JSON.stringify(existingMemories)}"
+
+Parse response JSON safely. Return memories array (empty array if parse fails — never crash).
+
+Mark DONE when both service files complete with no syntax errors.
