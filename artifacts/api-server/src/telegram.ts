@@ -189,7 +189,9 @@ async function getActiveChatbotMaxTokens(model: string): Promise<number> {
     .select({ maxTokens: chatbotsConfig.maxTokens })
     .from(chatbotsConfig)
     .where(eq(chatbotsConfig.slug, DEFAULT_CHATBOT_SLUG));
-  return chatbot?.maxTokens ?? getModelMaxTokens(model);
+  const configured = chatbot?.maxTokens ?? getModelMaxTokens(model);
+  // Never exceed what the selected model actually supports.
+  return Math.min(configured, getModelMaxTokens(model));
 }
 
 async function getBoundUserId(chatId: string): Promise<number | null> {

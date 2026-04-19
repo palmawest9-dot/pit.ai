@@ -661,7 +661,7 @@ export async function runOpenCodeLoop({
     const effectiveMaxTokens = Math.max(maxTokens, thinkingFloor);
     let response: Anthropic.Message;
     try {
-      response = await anthropic.messages.create(
+      response = await anthropic.messages.stream(
         {
           model,
           max_tokens: effectiveMaxTokens,
@@ -671,7 +671,7 @@ export async function runOpenCodeLoop({
           messages: loopMessages,
         },
         { signal: controller.signal }
-      );
+      ).finalMessage();
     } catch (err: any) {
       // AbortError is expected when /stop fires mid-generation — treat as
       // clean stop, not a failure.
