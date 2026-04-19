@@ -211,7 +211,7 @@ function buildMemoryView(memory: string): string {
   if (!memory.trim()) {
     return (
       `🧠 <b>Pit AI Memory</b>\n\n` +
-      `<i>(empty)</i>\n\n` +
+      `<i>No memory stored yet.</i>\n\n` +
       `I'll start remembering useful details about you as we chat — your name, ` +
       `preferences, projects, etc. You can also tap <b>Edit</b> below to set it manually.`
     );
