@@ -45,7 +45,8 @@ if (process.env.NODE_ENV === "production") {
     app.use(express.static(frontendDist));
 
     // SPA fallback: any route not matched by /api or a static file returns index.html
-    app.get("(.*)", (_req, res) => {
+    // Using app.use (no path) avoids path-to-regexp wildcard syntax issues in Express 5.
+    app.use((_req, res) => {
       res.sendFile(path.join(frontendDist, "index.html"));
     });
 
