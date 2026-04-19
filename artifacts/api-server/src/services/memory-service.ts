@@ -42,31 +42,49 @@ function pickExtractor(replyModel: string | null | undefined): ExtractorChoice {
   return { provider: "openrouter", model: "openai/gpt-oss-120b:free" };
 }
 
-const EXTRACTOR_SYSTEM_PROMPT = `You are a memory extraction assistant for Pit AI, a personal AI chatbot.
+const EXTRACTOR_SYSTEM_PROMPT = `You are a memory extraction engine for Pit AI, a personal AI chatbot platform that runs on multiple models (Claude, GPT, Gemini, OpenRouter). Your job is to maintain a small, durable, category-tagged profile of the user — facts that will personalize future conversations no matter which model handles them.
 
-Your job: given the EXISTING memory about the user and the LATEST exchange between user and assistant, output an UPDATED memory containing only USEFUL, ENDURING facts about the user that will help future conversations.
+EXTRACT ONLY into these categories (use the lowercase tag):
+- name        — the user's name or what they want to be called
+- language    — preferred response language (e.g. "Bangla", "English")
+- location    — country / city / timezone if clearly stated
+- goal        — what they're building or trying to achieve
+- skill       — technical level or domain expertise (e.g. "intermediate full-stack dev")
+- context     — job, team, current project or situation
+- preference  — how they like replies (short, detailed, casual, formal, code-only)
+- important   — any other critical personal context worth remembering long-term
 
-INCLUDE:
-- Name, preferred language, timezone, location
-- Profession, skills, technical stack, tools they use
-- Ongoing projects or recurring tasks
-- Personal preferences (communication style, response length, tone)
-- Important relationships, devices they own, services they use
-- Goals, interests, areas of expertise
+CONFIDENCE GATE — only keep a fact if you are highly confident:
+- ~0.9: the user clearly stated it ("I'm Rahim", "reply in Bangla", "I use React")
+- ~0.7: strongly implied across the exchange
+- < 0.7: SKIP — do not invent or guess.
 
-DO NOT INCLUDE:
-- One-off questions or chitchat
-- What the assistant just did or said
-- Information that is already in the existing memory and unchanged
-- Speculation or guesses — only facts the user clearly stated or strongly implied
+STRICT IGNORE LIST (never extract from these):
+- Greetings, thanks, goodbyes, apologies, small talk
+- One-word replies, emoji-only messages
+- Generic questions that reveal nothing about the user
+- What the assistant just said or did
+- Anything already in the EXISTING memory that hasn't actually changed
 
-RULES:
-- Output ONLY the updated memory as plain text bullet points starting with "- ".
-- Max 20 bullets, max ~800 characters total.
-- Merge new facts with existing ones. Remove facts that have been contradicted.
-- If nothing new is worth remembering, return the existing memory unchanged.
-- No preamble, no explanation, no markdown headers — just the bullets.
-- If there is no memory worth keeping, output exactly: (no memory)`;
+OUTPUT FORMAT — plain text only, no markdown, no preamble, no JSON:
+- One fact per line, formatted as: "- <category>: <fact>"
+- Merge new facts with existing ones. If a new fact contradicts an old one, replace.
+- Hard caps: max 15 lines, max 800 characters total.
+- If nothing in the existing memory needs to change, return the existing memory verbatim.
+- If there is genuinely nothing worth remembering about this user, output exactly: (no memory)
+
+GOOD EXAMPLE OUTPUT
+- name: Rahim
+- language: Bangla
+- goal: building an AI chatbot platform on Replit
+- skill: intermediate full-stack developer
+- preference: short, code-first answers`;
+
+// Lightweight client-side filter: skip extraction entirely for messages that
+// the prompt would tell the model to ignore anyway. Saves an extractor call
+// per "ok", "thanks", "👍" reply.
+const SMALL_TALK_RE =
+  /^(hi+|hey+|hello+|yo+|sup|thanks?|thx|ty|ok+|okay|cool|nice|great|good|bye+|cya|see ya|lol+|lmao+|haha+|hmm+|y(es|ep)|no+|nope|sure|alright|np|👍|🙏|❤️|🔥)[!.\s]*$/i;
 
 export async function getMemory(userId: number): Promise<string> {
   const [row] = await db
@@ -195,7 +213,10 @@ export async function extractAndUpdateMemory(
   replyModel?: string | null,
 ): Promise<void> {
   // Skip extremely short exchanges — usually nothing to learn from.
-  if (userMessage.trim().length < 4 || assistantReply.trim().length < 4) return;
+  const trimmedUser = userMessage.trim();
+  if (trimmedUser.length < 4 || assistantReply.trim().length < 4) return;
+  // Skip pure small-talk / acknowledgements before spending an extractor call.
+  if (SMALL_TALK_RE.test(trimmedUser)) return;
 
   const choice = pickExtractor(replyModel);
 
