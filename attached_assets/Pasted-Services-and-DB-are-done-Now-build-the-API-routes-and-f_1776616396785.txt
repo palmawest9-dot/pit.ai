@@ -1,0 +1,127 @@
+Services and DB are done. Now build the API routes and finalize everything.
+
+## routes/memory.js
+These are the universal memory endpoints. Any AI integration calls these.
+
+### GET /api/memory/:userId
+Fetch memories + ready-to-use system prompt block for any AI model.
+Response:
+{
+  "userId": "user_123",
+  "memories": [
+    {"category": "name", "content": "Rahim", "confidence": 0.95},
+    {"category": "language", "content": "Prefers Bangla", "confidence": 0.9}
+  ],
+  "memoryBlock": "## User context (from memory):\n- name: Rahim\n- language: Prefers Bangla\n",
+  "messageCount": 12,
+  "lastSeen": "2024-01-15T10:30:00Z"
+}
+
+The "memoryBlock" field is a ready-made string — any AI model just prepends this to its system prompt.
+
+### POST /api/memory/extract
+Called AFTER any AI model responds. Extracts and saves memory from the exchange.
+Request body:
+{
+  "userId": "user_123",
+  "userMessage": "My name is Rahim and I prefer Bangla",
+  "aiReply": "Nice to meet you Rahim!",
+  "modelUsed": "claude-3-5-sonnet"
+}
+Steps:
+1. Get existing memories for userId
+2. Call extractorService.extractMemory()
+3. Call memoryService.saveMemories()
+4. Return:
+{
+  "saved": 2,
+  "memories": [{"category": "name", "content": "Rahim", "confidence": 0.95}]
+}
+
+### DELETE /api/memory/:userId
+Clear all memories.
+Response: {"success": true, "message": "Memory cleared for user_123"}
+
+---
+
+## routes/chat.js
+This is an EXAMPLE Claude chat route that shows how to USE the memory system. Other AI models follow the same pattern.
+
+### POST /api/chat/claude
+Request:
+{
+  "userId": "user_123",
+  "message": "user message",
+  "conversationHistory": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]
+}
+
+Steps:
+1. GET memories: call memoryService.getMemories(userId)
+2. Build system prompt: base prompt + memoryService.buildMemoryBlock(memories)
+3. Call Claude API with system prompt + last 10 messages from conversationHistory
+4. Get reply
+5. After reply — run memory extraction NON-BLOCKING using setImmediate():
+   setImmediate(() => {
+     extractorService.extractMemory(userId, message, reply, existingMemories)
+       .then(newMemories => memoryService.saveMemories(userId, newMemories, "claude"))
+       .catch(() => {})
+   })
+6. Return: {"reply": "...", "userId": "user_123"}
+
+---
+
+## server.js FINAL
+- Import express, cors, dotenv
+- Import memory routes and chat routes
+- app.use('/api/memory', memoryRoutes)
+- app.use('/api/chat', chatRoutes)
+- Init DB on startup
+- Listen on PORT
+
+---
+
+## HOW OTHER AI MODELS USE THIS (add as README.md)
+
+Any AI model integration follows 2 steps:
+
+BEFORE responding:
+GET /api/memory/:userId
+→ Take "memoryBlock" from response
+→ Prepend to your AI system prompt
+
+AFTER responding:
+POST /api/memory/extract
+{ userId, userMessage, aiReply, modelUsed: "gpt-4" }
+→ Memory auto-extracted and saved
+
+This works for GPT-4, Gemini, Mistral, or any other model.
+
+---
+
+## FINAL TESTS
+
+Test 1 — Save memory via chat:
+POST /api/chat/claude
+{"userId": "test1", "message": "My name is Rahim, I prefer Bangla", "conversationHistory": []}
+Wait 3 seconds.
+
+Test 2 — Check memory saved:
+GET /api/memory/test1
+Expected: memories contain name + language, memoryBlock is non-empty string.
+
+Test 3 — Memory works next message:
+POST /api/chat/claude
+{"userId": "test1", "message": "What is my name?", "conversationHistory": []}
+Expected: Claude replies "Rahim" without being told again.
+
+Test 4 — External AI model saves memory directly:
+POST /api/memory/extract
+{"userId": "test2", "userMessage": "I am a React developer", "aiReply": "Great!", "modelUsed": "gpt-4"}
+GET /api/memory/test2
+Expected: skill memory saved.
+
+Test 5 — Clear memory:
+DELETE /api/memory/test1
+Expected: {"success": true}
+
+All 5 pass = system complete.
