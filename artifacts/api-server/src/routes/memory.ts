@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import {
-  getMemory,
+  getStoredMemory,
   setMemory,
   clearMemory,
   getAutoMemoryEnabled,
@@ -21,8 +21,11 @@ const PatchMemoryBody = z.object({
 
 router.get("/memory", async (req, res) => {
   const userId = req.userId!;
+  // Use getStoredMemory (not getMemory) so the user always sees what's
+  // actually saved on their row, regardless of the global bot.memory_enabled
+  // admin toggle (which only affects prompt injection).
   const [memory, autoEnabled, stats] = await Promise.all([
-    getMemory(userId),
+    getStoredMemory(userId),
     getAutoMemoryEnabled(userId),
     getUserStats(userId),
   ]);
@@ -56,7 +59,7 @@ router.patch("/memory", async (req, res) => {
     return;
   }
   const autoEnabled = await setAutoMemoryEnabled(userId, parsed.data.autoEnabled);
-  const memory = await getMemory(userId);
+  const memory = await getStoredMemory(userId);
   res.json({ memory, autoEnabled });
 });
 

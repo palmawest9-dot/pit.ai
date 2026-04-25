@@ -116,6 +116,9 @@ The server starts without most of these (logs warnings), except `PORT` and optio
 - **Per-user opt-out**: `user_memories.auto_enabled` (boolean, default `true`) gates the silent extractor. When a user toggles it off, `fireAndForgetMemoryUpdate` skips extraction entirely (still increments `messageCount`) but the manual flows (`/memory set`, web Edit) keep working.
   - Web: `MemoryPanel` exposes a switch wired to `PATCH /api/memory { autoEnabled }`. `GET /api/memory` returns `{ memory, autoEnabled }`.
   - Telegram: `/memory off` and `/memory on` toggle it from the command line, and the `/memory` inline keyboard has a "Turn auto-learn on/off" button. The view also shows the current status.
+- **Two memory accessors** (intentional split — don't merge):
+  - `getMemory(userId)` — gated by the global `bot.memory_enabled` admin toggle. Use **only** for prompt-injection sites (chat routes, telegram). Returns `""` when the toggle is off so no provider sees memory in prompts.
+  - `getStoredMemory(userId)` — bypasses the global toggle and reads the raw row. Use for **user-facing surfaces** (`/api/memory` GET/PATCH, the dashboard, Telegram `/memory` view) so the user always sees what's actually saved on their own row, even when prompt injection is globally disabled.
 
 ---
 

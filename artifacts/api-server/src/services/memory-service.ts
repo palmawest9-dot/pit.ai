@@ -87,15 +87,30 @@ GOOD EXAMPLE OUTPUT
 const SMALL_TALK_RE =
   /^(hi+|hey+|hello+|yo+|sup|thanks?|thx|ty|ok+|okay|cool|nice|great|good|bye+|cya|see ya|lol+|lmao+|haha+|hmm+|y(es|ep)|no+|nope|sure|alright|np|👍|🙏|❤️|🔥)[!.\s]*$/i;
 
-export async function getMemory(userId: number): Promise<string> {
-  // Global kill switch — admin can disable per-user memory injection
-  // from the bot dashboard without touching individual user memory rows.
-  if (!(await getBotMemoryEnabled())) return "";
+/**
+ * Read the user's stored memory directly, bypassing the global
+ * `bot.memory_enabled` toggle. Use this for user-facing surfaces
+ * (e.g. `GET /api/memory`, dashboard, Telegram `/memory` view) —
+ * users should always see what's saved on their own row even if an
+ * admin has temporarily disabled prompt injection globally.
+ */
+export async function getStoredMemory(userId: number): Promise<string> {
   const [row] = await db
-    .select()
+    .select({ memory: userMemories.memory })
     .from(userMemories)
     .where(eq(userMemories.userId, userId));
   return row?.memory ?? "";
+}
+
+/**
+ * Read the user's memory for prompt injection, gated by the global
+ * `bot.memory_enabled` admin toggle. When the toggle is off this
+ * returns an empty string so no provider sees memory in its prompt;
+ * the underlying row is left untouched.
+ */
+export async function getMemory(userId: number): Promise<string> {
+  if (!(await getBotMemoryEnabled())) return "";
+  return getStoredMemory(userId);
 }
 
 /**
