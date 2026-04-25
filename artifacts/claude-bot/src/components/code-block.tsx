@@ -1,7 +1,48 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+
+// ── Shiki syntax highlighting ────────────────────────────────────────────────
+// Lazy-loaded singleton: the first <CodeBlock> with a supported language
+// triggers a dynamic import of `shiki` and creates one shared highlighter for
+// the whole page. Subsequent blocks reuse it. If the import or highlight call
+// fails for any reason we silently fall back to plain text rendering.
+
+const SHIKI_LANG_MAP: Record<string, string> = {
+  js: "javascript",
+  jsx: "javascript",
+  javascript: "javascript",
+  py: "python",
+  python: "python",
+  json: "json",
+};
+
+type ShikiHighlighter = {
+  codeToHtml: (code: string, opts: Record<string, unknown>) => string;
+};
+
+// Cache as `unknown` so we don't pull Shiki's generic Highlighter types into
+// our public surface (and don't leak them into the main bundle). Cast at the
+// call site to our minimal `ShikiHighlighter` shape — we only use codeToHtml.
+let highlighterPromise: Promise<unknown> | null = null;
+
+async function getHighlighter(): Promise<ShikiHighlighter> {
+  if (!highlighterPromise) {
+    highlighterPromise = (async () => {
+      const shiki = await import("shiki");
+      return shiki.createHighlighter({
+        themes: ["github-dark"],
+        langs: ["javascript", "python", "json"],
+      });
+    })().catch((err) => {
+      // Reset so a future block can retry; re-throw so the caller falls back.
+      highlighterPromise = null;
+      throw err;
+    });
+  }
+  return (await highlighterPromise) as ShikiHighlighter;
+}
 
 export type CodeBlockProps = {
   code: string;
@@ -82,7 +123,54 @@ export function CodeBlock({
 }: CodeBlockProps) {
   const { toast } = useToast();
   const [copied, setCopied] = useState(false);
+  const [highlightedHtml, setHighlightedHtml] = useState<string | null>(null);
   const label = prettifyLanguage(language);
+
+  // Lazy-highlight the code with Shiki when (a) the language is in the
+  // supported set and (b) line numbers are off (line numbers use a custom
+  // grid layout that Shiki can't preserve). Re-runs on every code/language
+  // change — important for streaming, where chunks extend `code` and we want
+  // tokens to keep up. Failures fall back to plain text rendering.
+  useEffect(() => {
+    const langKey = (language ?? "").trim().toLowerCase();
+    const shikiLang = SHIKI_LANG_MAP[langKey];
+    if (!shikiLang || !code || showLineNumbers) {
+      setHighlightedHtml(null);
+      return;
+    }
+    let cancelled = false;
+    getHighlighter()
+      .then((h) => {
+        if (cancelled) return;
+        const html = h.codeToHtml(code, {
+          lang: shikiLang,
+          theme: "github-dark",
+          transformers: [
+            {
+              // Strip Shiki's inline background/color so the existing card
+              // chrome (bg-card / text colors) shows through unchanged.
+              // Re-apply Tailwind classes that exactly mirror the plain-text
+              // <pre> below so layout & spacing stay byte-identical.
+              pre(node: { properties: Record<string, unknown> }) {
+                node.properties.style = "";
+                node.properties.class =
+                  "m-0 px-3 py-3 text-[13px] leading-relaxed sm:px-4 sm:text-sm font-mono whitespace-pre";
+              },
+              code(node: { properties: Record<string, unknown> }) {
+                node.properties.class = "block";
+              },
+            },
+          ],
+        });
+        if (!cancelled) setHighlightedHtml(html);
+      })
+      .catch(() => {
+        if (!cancelled) setHighlightedHtml(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [code, language, showLineNumbers]);
 
   const onCopy = useCallback(async () => {
     try {
@@ -162,27 +250,37 @@ export function CodeBlock({
         aria-label={filename ? `${label} code: ${filename}` : `${label} code snippet`}
         data-testid="code-block-scroll"
       >
-        <pre className="m-0 px-3 py-3 text-[13px] leading-relaxed sm:px-4 sm:text-sm">
-          {lines ? (
-            <code className="block font-mono">
-              {lines.map((line, i) => (
-                <span key={i} className="grid grid-cols-[2.25rem_1fr] gap-2">
-                  <span
-                    aria-hidden="true"
-                    className="select-none text-right text-muted-foreground/60"
-                  >
-                    {i + 1}
+        {highlightedHtml && !showLineNumbers ? (
+          // Shiki output: a self-contained <pre><code>…</code></pre> with
+          // inline token colors. Our transformer above re-applies the same
+          // Tailwind classes the plain branch uses, so the chrome is identical.
+          <div
+            data-testid="code-block-shiki"
+            dangerouslySetInnerHTML={{ __html: highlightedHtml }}
+          />
+        ) : (
+          <pre className="m-0 px-3 py-3 text-[13px] leading-relaxed sm:px-4 sm:text-sm">
+            {lines ? (
+              <code className="block font-mono">
+                {lines.map((line, i) => (
+                  <span key={i} className="grid grid-cols-[2.25rem_1fr] gap-2">
+                    <span
+                      aria-hidden="true"
+                      className="select-none text-right text-muted-foreground/60"
+                    >
+                      {i + 1}
+                    </span>
+                    <span className="whitespace-pre-wrap break-words">
+                      {line || "\u00A0"}
+                    </span>
                   </span>
-                  <span className="whitespace-pre-wrap break-words">
-                    {line || "\u00A0"}
-                  </span>
-                </span>
-              ))}
-            </code>
-          ) : (
-            <code className="block whitespace-pre font-mono">{code}</code>
-          )}
-        </pre>
+                ))}
+              </code>
+            ) : (
+              <code className="block whitespace-pre font-mono">{code}</code>
+            )}
+          </pre>
+        )}
       </div>
     </div>
   );
