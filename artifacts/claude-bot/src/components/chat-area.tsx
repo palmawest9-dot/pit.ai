@@ -112,26 +112,52 @@ type ContentPart =
   | { kind: "text"; raw: string }
   | { kind: "block"; lang: string; code: string };
 
+// Lang tag whitelist: letters/digits/+-#_, max 20 chars. Reused for both
+// closed and streaming-open blocks so behavior is identical.
+const LANG_TAG = /^[A-Za-z0-9+#_-]{1,20}$/;
+
+function parseFenceTail(after: string, trimTrailingNewline: boolean) {
+  // `after` is everything that follows an opening ```. Split off the language
+  // tag (first line) from the body. For streaming-open blocks the body may be
+  // empty, partial, or contain no newline yet — all valid.
+  const firstBreak = after.indexOf("\n");
+  const rawLang = firstBreak > -1 ? after.slice(0, firstBreak) : after;
+  const body = firstBreak > -1 ? after.slice(firstBreak + 1) : "";
+  const code = trimTrailingNewline ? body.replace(/\n$/, "") : body;
+  const lang = rawLang.trim().match(LANG_TAG)?.[0] ?? "";
+  return { lang, code };
+}
+
 function parseMessageContent(content: string): ContentPart[] {
-  // Split on fenced code blocks (```lang\n...\n```). Even-indexed segments are
-  // prose, odd-indexed are full ```...``` blocks. Streaming blocks without a
-  // closing fence stay as plain text until the closing ``` arrives — the
-  // user still sees the partial code, just without the chrome.
+  // First pass: split on CLOSED fenced blocks (```...```). Closed blocks are
+  // captured greedily-non-greedy from left to right, so any unclosed ```
+  // can only survive inside a non-block segment (typically the last one
+  // during streaming, but we handle it for any segment defensively).
   const segments = content.split(/(```[\s\S]*?```)/g);
   const out: ContentPart[] = [];
   for (const seg of segments) {
     if (seg.startsWith("```") && seg.endsWith("```") && seg.length >= 6) {
-      const inner = seg.slice(3, -3);
-      const firstBreak = inner.indexOf("\n");
-      const rawLang = firstBreak > -1 ? inner.slice(0, firstBreak) : "";
-      const code = firstBreak > -1 ? inner.slice(firstBreak + 1) : inner;
-      // Trim trailing newline that fenced blocks usually carry, and
-      // sanitize the language tag (letters/digits/+-#_, max 20 chars).
-      const cleanCode = code.replace(/\n$/, "");
-      const lang = rawLang.trim().match(/^[A-Za-z0-9+#_-]{1,20}$/)?.[0] ?? "";
-      out.push({ kind: "block", lang, code: cleanCode });
+      // Closed block — strip surrounding fences, then parse lang/body and
+      // drop the conventional trailing newline.
+      const { lang, code } = parseFenceTail(seg.slice(3, -3), true);
+      out.push({ kind: "block", lang, code });
     } else if (seg) {
-      out.push({ kind: "text", raw: seg });
+      // Text segment. May contain an unclosed opening fence (the AI is still
+      // streaming the block). If so, render the in-progress block as a
+      // CodeBlock immediately so users see the language badge and chrome
+      // from the moment the fence opens — body fills in as chunks arrive.
+      const openIdx = seg.indexOf("```");
+      if (openIdx === -1) {
+        out.push({ kind: "text", raw: seg });
+      } else {
+        if (openIdx > 0) {
+          out.push({ kind: "text", raw: seg.slice(0, openIdx) });
+        }
+        // Streaming-open block: do NOT trim trailing newline (next chunk
+        // may extend the body and a stripped newline would re-appear).
+        const { lang, code } = parseFenceTail(seg.slice(openIdx + 3), false);
+        out.push({ kind: "block", lang, code });
+      }
     }
   }
   return out;
