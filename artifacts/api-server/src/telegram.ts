@@ -395,6 +395,23 @@ async function simpleChat(
   return response.choices[0]?.message?.content ?? "";
 }
 
+// ── Runtime status (exported for the bot dashboard) ────────────────────────
+type BotRuntimeStatus = {
+  running: boolean;
+  username: string | null;
+  mode: "long-poll" | "disabled";
+  startedAt: string | null;
+};
+let botRuntimeStatus: BotRuntimeStatus = {
+  running: false,
+  username: null,
+  mode: "disabled",
+  startedAt: null,
+};
+export function getBotRuntimeStatus(): BotRuntimeStatus {
+  return { ...botRuntimeStatus };
+}
+
 // ── Bot startup ────────────────────────────────────────────────────────────
 export function startTelegramBot() {
   const token = process.env.TELEGRAM_BOT_TOKEN;
@@ -1380,10 +1397,24 @@ export function startTelegramBot() {
       await bot.start({
         onStart: (info) => {
           console.log(`[Telegram] Bot @${info.username} is running (long polling)`);
+          botRuntimeStatus = {
+            running: true,
+            username: info.username ?? null,
+            mode: "long-poll",
+            startedAt: new Date().toISOString(),
+          };
         },
         drop_pending_updates: true,
       });
     } catch (err: any) {
+      // Bot is no longer polling — clear runtime status so the dashboard
+      // reflects reality instead of a stale "running" flag.
+      botRuntimeStatus = {
+        running: false,
+        username: botRuntimeStatus.username,
+        mode: "disabled",
+        startedAt: null,
+      };
       if (err?.error_code === 409) {
         console.warn(`[Telegram] 409 Conflict — another instance is running. Retrying in ${delayMs / 1000}s...`);
         setTimeout(() => startWithRetry(Math.min(delayMs * 2, 60000)), delayMs);

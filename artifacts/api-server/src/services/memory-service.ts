@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import { db, userMemories, userStats } from "@workspace/db";
+import { getBotMemoryEnabled } from "../lib/bot-settings";
 import { anthropic as anthropicIntegration } from "@workspace/integrations-anthropic-ai";
 import { openai as openaiReplitClient } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClient } from "@workspace/integrations-gemini-ai";
@@ -87,6 +88,9 @@ const SMALL_TALK_RE =
   /^(hi+|hey+|hello+|yo+|sup|thanks?|thx|ty|ok+|okay|cool|nice|great|good|bye+|cya|see ya|lol+|lmao+|haha+|hmm+|y(es|ep)|no+|nope|sure|alright|np|👍|🙏|❤️|🔥)[!.\s]*$/i;
 
 export async function getMemory(userId: number): Promise<string> {
+  // Global kill switch — admin can disable per-user memory injection
+  // from the bot dashboard without touching individual user memory rows.
+  if (!(await getBotMemoryEnabled())) return "";
   const [row] = await db
     .select()
     .from(userMemories)
