@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Brain, Loader2, X, Pencil } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { PromptCard } from "@/components/code-block";
 
 const MAX_MEMORY = 1500;
 
@@ -217,25 +218,33 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
           </div>
         ) : mode === "view" ? (
           <>
-            <div
-              className="text-sm text-white/85 leading-relaxed whitespace-pre-wrap min-h-[140px]"
-              style={{
-                background: "rgba(255,255,255,0.04)",
-                border: "1px solid rgba(255,255,255,0.08)",
-                borderRadius: "12px",
-                padding: "10px 12px",
-                boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
-              }}
-              data-testid="text-memory-view"
-            >
-              {hasMemory ? (
-                original
-              ) : (
+            {hasMemory ? (
+              // Read-only saved-memory preview with copy-to-clipboard.
+              // Edit/Clear controls below remain the source of truth for mutating memory.
+              <div data-testid="text-memory-view">
+                <PromptCard
+                  code={original}
+                  title="Saved memory"
+                  maxHeight={200}
+                />
+              </div>
+            ) : (
+              <div
+                className="text-sm text-white/85 leading-relaxed whitespace-pre-wrap min-h-[140px]"
+                style={{
+                  background: "rgba(255,255,255,0.04)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  borderRadius: "12px",
+                  padding: "10px 12px",
+                  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+                }}
+                data-testid="text-memory-view"
+              >
                 <span className="text-white/35 italic">
                   (empty — I'll learn things about you as we chat)
                 </span>
-              )}
-            </div>
+              </div>
+            )}
 
             <div className="flex items-center gap-2">
               {hasMemory && (
