@@ -13,9 +13,17 @@ const SHIKI_LANG_MAP: Record<string, string> = {
   js: "javascript",
   jsx: "javascript",
   javascript: "javascript",
+  ts: "typescript",
+  tsx: "typescript",
+  typescript: "typescript",
   py: "python",
   python: "python",
   json: "json",
+  bash: "bash",
+  sh: "bash",
+  shell: "bash",
+  zsh: "bash",
+  sql: "sql",
 };
 
 type ShikiHighlighter = {
@@ -33,7 +41,7 @@ async function getHighlighter(): Promise<ShikiHighlighter> {
       const shiki = await import("shiki");
       return shiki.createHighlighter({
         themes: ["github-dark"],
-        langs: ["javascript", "python", "json"],
+        langs: ["javascript", "typescript", "python", "json", "bash", "sql"],
       });
     })().catch((err) => {
       // Reset so a future block can retry; re-throw so the caller falls back.

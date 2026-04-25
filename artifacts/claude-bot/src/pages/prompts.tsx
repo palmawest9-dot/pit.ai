@@ -1,0 +1,312 @@
+import { useState } from "react";
+import { ArrowLeft, FileText, Sparkles, Search } from "lucide-react";
+import { Link } from "wouter";
+import { PromptCard } from "@/components/code-block";
+
+type Prompt = {
+  id: string;
+  title: string;
+  description: string;
+  content: string;
+};
+
+const MOCK_PROMPTS: Prompt[] = [
+  {
+    id: "code-review",
+    title: "Senior code review",
+    description:
+      "Architecture-grade review of your diff with severity levels and concrete suggestions.",
+    content: `You are a senior staff engineer with 15 years of experience.
+Review the following diff and respond with a numbered list of findings,
+each tagged CRITICAL / HIGH / MEDIUM / LOW / NIT.
+
+For each finding include:
+- File and line numbers
+- A one-sentence summary of the issue
+- A concrete suggested fix
+
+Then end with an overall verdict: APPROVE / REQUEST CHANGES / BLOCK.`,
+  },
+  {
+    id: "bug-hunt",
+    title: "Bug hunt",
+    description:
+      "Read a stack trace and codebase context, then propose the most likely root cause.",
+    content: `You are debugging a production incident.
+Given the stack trace below and the relevant source files, identify:
+1. The most likely root cause (be specific — file, function, line).
+2. Three alternate hypotheses ranked by probability.
+3. The minimum diff needed to fix the root cause.
+4. A regression test that would have caught this bug.`,
+  },
+  {
+    id: "refactor",
+    title: "Refactor for clarity",
+    description:
+      "Tighten naming, reduce nesting, and split functions while preserving behavior.",
+    content: `Refactor the following code with these constraints:
+- Behavior must be byte-identical (no API or output changes).
+- Reduce nesting depth (prefer early returns).
+- Rename ambiguous identifiers.
+- Split functions over 30 lines.
+- Add a brief docstring to every exported symbol.
+
+Return the refactored code in a single fenced block, then a short bullet
+list explaining what you changed and why.`,
+  },
+  {
+    id: "explain-code",
+    title: "Explain this code",
+    description:
+      "Walk through unfamiliar code line-by-line, highlighting non-obvious behavior.",
+    content: `Explain the code below to a competent engineer who has never
+seen this codebase. Structure your explanation as:
+
+1. One-sentence summary of what the code does.
+2. Inputs, outputs, and side effects.
+3. Line-by-line walkthrough of any non-obvious sections.
+4. A list of edge cases the code handles (and any it does NOT).`,
+  },
+  {
+    id: "sql-query-builder",
+    title: "Write a SQL query",
+    description:
+      "Translate a natural-language analytics question into a portable SQL query.",
+    content: `You are a senior data engineer. Given the schema and the
+question below, return:
+
+1. A single SQL query that answers the question. Use ANSI SQL where possible.
+2. A short explanation of any assumptions you made about the schema.
+3. One alternative query optimized for very large tables (with index hints
+   or window-function tricks where appropriate).`,
+  },
+  {
+    id: "shell-one-liner",
+    title: "Shell one-liner",
+    description:
+      "Compose a portable bash one-liner for ad-hoc data wrangling tasks.",
+    content: `Compose a single bash one-liner that solves the task below.
+Constraints:
+- Must be portable across macOS bash 3.2 and modern Linux bash 5.x.
+- Prefer POSIX utilities (awk, sed, grep, cut, sort, uniq) over GNU-only flags.
+- Quote everything that touches user input.
+
+After the one-liner, include a 2-line comment explaining what each pipe stage does.`,
+  },
+];
+
+export default function PromptsPage() {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+
+  const selected =
+    selectedId !== null
+      ? MOCK_PROMPTS.find((p) => p.id === selectedId) ?? null
+      : null;
+
+  if (selected) {
+    return (
+      <PromptDetail prompt={selected} onBack={() => setSelectedId(null)} />
+    );
+  }
+
+  const q = query.trim().toLowerCase();
+  const visible = q
+    ? MOCK_PROMPTS.filter(
+        (p) =>
+          p.title.toLowerCase().includes(q) ||
+          p.description.toLowerCase().includes(q),
+      )
+    : MOCK_PROMPTS;
+
+  return (
+    <PromptList
+      prompts={visible}
+      query={query}
+      onQueryChange={setQuery}
+      onOpen={setSelectedId}
+    />
+  );
+}
+
+// ── List view ────────────────────────────────────────────────────────────────
+
+function PromptList({
+  prompts,
+  query,
+  onQueryChange,
+  onOpen,
+}: {
+  prompts: Prompt[];
+  query: string;
+  onQueryChange: (q: string) => void;
+  onOpen: (id: string) => void;
+}) {
+  return (
+    <PageShell>
+      <header className="flex flex-col gap-2">
+        <div className="flex items-center gap-2 text-pink-300/80">
+          <Sparkles className="w-4 h-4" />
+          <span className="text-xs font-semibold uppercase tracking-wide">
+            Prompt library
+          </span>
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-bold text-white">
+          Saved prompts
+        </h1>
+        <p className="text-sm text-white/55 max-w-xl">
+          A small collection of reusable prompts. Click one to open the full
+          view and copy it to your clipboard.
+        </p>
+      </header>
+
+      <div className="relative max-w-md">
+        <Search
+          className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30"
+          aria-hidden="true"
+        />
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+          placeholder="Search prompts…"
+          aria-label="Search prompts"
+          className="w-full pl-9 pr-3 py-2 rounded-xl text-sm text-white/90 placeholder-white/30 outline-none transition-colors"
+          style={{
+            background: "rgba(255,255,255,0.04)",
+            border: "1px solid rgba(255,255,255,0.08)",
+            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+          }}
+          onFocus={(e) => {
+            e.currentTarget.style.borderColor = "rgba(236,72,153,0.45)";
+          }}
+          onBlur={(e) => {
+            e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)";
+          }}
+          data-testid="input-prompt-search"
+        />
+      </div>
+
+      {prompts.length === 0 ? (
+        <p className="text-sm text-white/40 italic py-12 text-center">
+          No prompts match “{query}”.
+        </p>
+      ) : (
+        <ul
+          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
+          data-testid="list-prompts"
+        >
+          {prompts.map((p) => (
+            <li key={p.id}>
+              <PromptListItem prompt={p} onOpen={() => onOpen(p.id)} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </PageShell>
+  );
+}
+
+function PromptListItem({
+  prompt,
+  onOpen,
+}: {
+  prompt: Prompt;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      data-testid={`button-prompt-${prompt.id}`}
+      className="w-full text-left rounded-2xl p-4 flex flex-col gap-2 transition-all hover:brightness-110 hover:-translate-y-[1px] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/60"
+      style={{
+        background: "rgba(255,255,255,0.035)",
+        border: "1px solid rgba(255,255,255,0.08)",
+        backdropFilter: "blur(12px)",
+        WebkitBackdropFilter: "blur(12px)",
+        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+      }}
+    >
+      <div className="flex items-center gap-2 text-pink-300">
+        <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+        <span className="text-[11px] font-semibold uppercase tracking-wide text-pink-300/80">
+          Prompt
+        </span>
+      </div>
+      <h3 className="text-base font-semibold text-white leading-tight">
+        {prompt.title}
+      </h3>
+      <p className="text-xs text-white/55 leading-relaxed line-clamp-3">
+        {prompt.description}
+      </p>
+    </button>
+  );
+}
+
+// ── Detail view ──────────────────────────────────────────────────────────────
+
+function PromptDetail({
+  prompt,
+  onBack,
+}: {
+  prompt: Prompt;
+  onBack: () => void;
+}) {
+  return (
+    <PageShell>
+      <button
+        type="button"
+        onClick={onBack}
+        className="self-start inline-flex items-center gap-1.5 text-xs text-white/55 hover:text-white/85 transition-colors"
+        data-testid="button-prompt-back"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+        Back to library
+      </button>
+
+      <header className="flex flex-col gap-2">
+        <div className="flex items-center gap-2 text-pink-300/80">
+          <FileText className="w-4 h-4" />
+          <span className="text-xs font-semibold uppercase tracking-wide">
+            Prompt
+          </span>
+        </div>
+        <h1 className="text-2xl sm:text-3xl font-bold text-white">
+          {prompt.title}
+        </h1>
+        <p className="text-sm text-white/55 max-w-2xl leading-relaxed">
+          {prompt.description}
+        </p>
+      </header>
+
+      <PromptCard
+        code={prompt.content}
+        title={prompt.title}
+        maxHeight={520}
+      />
+    </PageShell>
+  );
+}
+
+// ── Shared shell ─────────────────────────────────────────────────────────────
+
+function PageShell({ children }: { children: React.ReactNode }) {
+  return (
+    <div
+      className="min-h-dvh w-full"
+      style={{ background: "hsl(240 15% 5%)" }}
+      data-testid="page-prompts"
+    >
+      <div className="mx-auto w-full max-w-5xl px-4 sm:px-6 py-6 sm:py-10 flex flex-col gap-6">
+        <Link
+          href="/"
+          className="self-start text-xs text-white/35 hover:text-white/70 transition-colors"
+        >
+          ← Pit AI
+        </Link>
+        {children}
+      </div>
+    </div>
+  );
+}
