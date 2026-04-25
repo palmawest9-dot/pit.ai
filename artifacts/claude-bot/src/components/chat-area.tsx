@@ -645,6 +645,43 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
 
   const selectedModel = MODELS.find((m) => m.id === welcomeModel) ?? DEFAULT_MODEL;
 
+  // Pre-fill the input from a `?prompt=…` query param (e.g. the
+  // "Send to Chat" button in the prompt library). We read it once on
+  // mount, strip it from the URL so refreshing won't re-fill, then
+  // focus the textarea with the caret at the end so the user can edit
+  // or just hit Enter. We never auto-send.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const prompt = params.get("prompt");
+      if (!prompt) return;
+      setInput(prompt);
+      // Strip just the `prompt` param so a refresh won't re-fill, while
+      // leaving any other query params or hash intact (no accidental
+      // clobbering if more params are added on `/` later).
+      params.delete("prompt");
+      const remaining = params.toString();
+      const cleanUrl =
+        window.location.pathname +
+        (remaining ? `?${remaining}` : "") +
+        window.location.hash;
+      window.history.replaceState(null, "", cleanUrl);
+      // Wait for the textarea to be mounted before we touch it.
+      setTimeout(() => {
+        const ta = textareaRef.current;
+        if (!ta) return;
+        ta.focus();
+        ta.setSelectionRange(prompt.length, prompt.length);
+        ta.style.height = "auto";
+        ta.style.height = Math.min(ta.scrollHeight, 160) + "px";
+      }, 0);
+    } catch {
+      /* ignore — graceful degradation if URL parsing fails */
+    }
+    // Run once on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Outside-click to close desktop dropdown only (mobile uses Sheet)
   useEffect(() => {
     if (!modelMenuOpen || isMobile) return;

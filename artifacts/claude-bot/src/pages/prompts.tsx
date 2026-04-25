@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ArrowLeft, FileText, Sparkles, Search } from "lucide-react";
-import { Link } from "wouter";
+import { ArrowLeft, FileText, Sparkles, Search, Send } from "lucide-react";
+import { Link, useLocation } from "wouter";
 import { PromptCard } from "@/components/code-block";
 
 type Prompt = {
@@ -253,6 +253,15 @@ function PromptDetail({
   prompt: Prompt;
   onBack: () => void;
 }) {
+  const [, setLocation] = useLocation();
+
+  // Hand the prompt off to the chat input via a URL query param.
+  // WelcomeScreen reads `?prompt=…` on mount, sets the input, and
+  // strips the param. We only pre-fill — we never auto-send.
+  const handleSendToChat = () => {
+    setLocation(`/?prompt=${encodeURIComponent(prompt.content)}`);
+  };
+
   return (
     <PageShell>
       <button
@@ -279,6 +288,27 @@ function PromptDetail({
           {prompt.description}
         </p>
       </header>
+
+      <div className="flex items-center gap-3 flex-wrap">
+        <button
+          type="button"
+          onClick={handleSendToChat}
+          data-testid="button-send-to-chat"
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium text-white transition-all hover:brightness-110 active:scale-[0.98]"
+          style={{
+            background: "linear-gradient(135deg, #db2777, #ec4899)",
+            border: "1px solid rgba(236,72,153,0.4)",
+            boxShadow:
+              "inset 0 1px 0 rgba(255,255,255,0.18), 0 6px 18px rgba(219,39,119,0.3)",
+          }}
+        >
+          <Send className="w-3.5 h-3.5" aria-hidden="true" />
+          Send to Chat
+        </button>
+        <p className="text-[11px] text-white/40">
+          We'll drop this prompt into the chat input — you can edit it before sending.
+        </p>
+      </div>
 
       <PromptCard
         code={prompt.content}

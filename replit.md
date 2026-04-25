@@ -126,6 +126,10 @@ The server starts without most of these (logs warnings), except `PORT` and optio
 
 End-user dashboard at `artifacts/claude-bot/src/pages/dashboard.tsx`. Reuses existing endpoints (`GET /api/anthropic/conversations`, `GET /api/anthropic/conversations/:id/messages`, `/api/memory` GET/PUT/PATCH/DELETE) — no backend changes were needed. Embeds the shared `MemoryPanel` (with new `showClose?: boolean` prop, default `true`; passes `false` from the dashboard so no dead close button appears). Conversation switches use `AbortController` + immediate `setMessages(null)` to prevent stale-content races. Mid-session 401s call `useAuth().refresh()` to flip the page back to the sign-in card. Sidebar nav exposes a "Dashboard" button between Memory and Stats.
 
+## Prompt Library (/prompts)
+
+Reusable prompt collection at `artifacts/claude-bot/src/pages/prompts.tsx` (currently `MOCK_PROMPTS` in-file). The detail view has a **"Send to Chat"** button that hands the prompt off to the chat input via a URL query param: clicking it calls `setLocation('/?prompt=' + encodeURIComponent(prompt.content))`. `WelcomeScreen` (in `chat-area.tsx`) reads `?prompt=` once on mount, calls `setInput`, focuses the textarea with caret at end + auto-resize, then strips just the `prompt` param from the URL via `history.replaceState` (preserves any other params/hash). Pre-fills only — never auto-sends. Multi-line content survives because `encodeURIComponent` round-trips newlines. URL prompt overrides any restored `GUEST_DRAFT_KEY` draft (explicit user intent wins).
+
 ## Admin Panel (/admin2)
 
 The admin dashboard at `/admin2/*` in `artifacts/claude-bot` is a separate React SPA gated by `AdminGuard`.
