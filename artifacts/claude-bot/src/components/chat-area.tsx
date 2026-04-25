@@ -18,6 +18,7 @@ import {
 } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useChatStream } from "@/hooks/use-chat-stream";
+import { CodeBlock } from "@/components/code-block";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -107,52 +108,53 @@ function getGreeting() {
   return "Good evening";
 }
 
-function CodeBlock({ lang, code }: { lang: string; code: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    navigator.clipboard.writeText(code).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-  return (
-    <div
-      className="my-3 rounded-xl overflow-hidden"
-      style={{ background: "rgba(0,0,0,0.4)", border: "1px solid rgba(255,255,255,0.08)" }}
-    >
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-white/5">
-        <span className="text-[10px] uppercase tracking-wider font-mono text-white/35">
-          {lang || "code"}
-        </span>
-        <button
-          onClick={copy}
-          className="flex items-center gap-1 text-[10px] text-white/30 hover:text-white/70 transition-colors py-0.5 px-1.5 rounded-md hover:bg-white/[0.06]"
-        >
-          {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-          <span>{copied ? "Copied" : "Copy"}</span>
-        </button>
-      </div>
-      <pre className="p-3 overflow-x-auto text-xs font-mono text-emerald-300/90">
-        <code>{code}</code>
-      </pre>
-    </div>
-  );
+type ContentPart =
+  | { kind: "text"; raw: string }
+  | { kind: "block"; lang: string; code: string };
+
+function parseMessageContent(content: string): ContentPart[] {
+  // Split on fenced code blocks (```lang\n...\n```). Even-indexed segments are
+  // prose, odd-indexed are full ```...``` blocks. Streaming blocks without a
+  // closing fence stay as plain text until the closing ``` arrives — the
+  // user still sees the partial code, just without the chrome.
+  const segments = content.split(/(```[\s\S]*?```)/g);
+  const out: ContentPart[] = [];
+  for (const seg of segments) {
+    if (seg.startsWith("```") && seg.endsWith("```") && seg.length >= 6) {
+      const inner = seg.slice(3, -3);
+      const firstBreak = inner.indexOf("\n");
+      const rawLang = firstBreak > -1 ? inner.slice(0, firstBreak) : "";
+      const code = firstBreak > -1 ? inner.slice(firstBreak + 1) : inner;
+      // Trim trailing newline that fenced blocks usually carry, and
+      // sanitize the language tag (letters/digits/+-#_, max 20 chars).
+      const cleanCode = code.replace(/\n$/, "");
+      const lang = rawLang.trim().match(/^[A-Za-z0-9+#_-]{1,20}$/)?.[0] ?? "";
+      out.push({ kind: "block", lang, code: cleanCode });
+    } else if (seg) {
+      out.push({ kind: "text", raw: seg });
+    }
+  }
+  return out;
 }
 
 function MessageContent({ content }: { content: string }) {
-  const parts = content.split(/(```[\s\S]*?```)/g);
+  // Memoize so the parser doesn't re-run on every parent re-render — only when
+  // the message content itself changes (matters during long streaming responses).
+  const parts = useMemo(() => parseMessageContent(content), [content]);
   return (
     <div className="text-sm leading-relaxed whitespace-pre-wrap break-words">
-      {parts.map((part, i) => {
-        if (part.startsWith("```") && part.endsWith("```")) {
-          const codeContent = part.slice(3, -3);
-          const firstBreak = codeContent.indexOf("\n");
-          const lang = firstBreak > -1 ? codeContent.slice(0, firstBreak) : "";
-          const code = firstBreak > -1 ? codeContent.slice(firstBreak + 1) : codeContent;
-          return <CodeBlock key={i} lang={lang} code={code} />;
-        }
-        return <span key={i}>{part}</span>;
-      })}
+      {parts.map((part, i) =>
+        part.kind === "block" ? (
+          <CodeBlock
+            key={i}
+            language={part.lang || undefined}
+            code={part.code}
+            className="my-3"
+          />
+        ) : (
+          <span key={i}>{part.raw}</span>
+        ),
+      )}
     </div>
   );
 }

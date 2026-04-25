@@ -11,6 +11,7 @@ import { Pagination } from "@/components/admin2/Pagination";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { PromptCard } from "@/components/code-block";
 
 const PAGE_SIZE = 10;
 
@@ -290,6 +291,15 @@ function ChatbotForm({ initial, providers, onSave, onCancel, saving }: {
             rows={4} placeholder="You are a helpful assistant..."
             value={form.systemPrompt}
             onChange={(e) => setForm(f => ({ ...f, systemPrompt: e.target.value }))} />
+          {form.systemPrompt.trim() && (
+            <div className="mt-2">
+              <PromptCard
+                title="Preview"
+                code={form.systemPrompt}
+                maxHeight={200}
+              />
+            </div>
+          )}
         </div>
         <div className="grid grid-cols-3 gap-3">
           <div>
