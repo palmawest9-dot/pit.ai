@@ -9,6 +9,7 @@ import Home from "@/pages/home";
 import AdminPage from "@/pages/admin";
 import StatsPage from "@/pages/stats";
 import PromptsPage from "@/pages/prompts";
+import MessagesPage from "@/pages/messages";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { AuthModalProvider } from "@/lib/auth-modal-context";
 import { AuthModal } from "@/components/auth-modal";
@@ -65,6 +66,7 @@ function Router() {
       <Route path="/admin" component={AdminPage} />
       <Route path="/stats" component={StatsPage} />
       <Route path="/prompts" component={PromptsPage} />
+      <Route path="/messages" component={MessagesPage} />
       <Route path="/admin2" component={Admin2App} />
       <Route path="/admin2/:rest*" component={Admin2App} />
       <Route component={NotFound} />
