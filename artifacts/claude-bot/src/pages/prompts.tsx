@@ -7,10 +7,16 @@ import {
   Send,
   Bookmark,
   Trash2,
+  Pencil,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { PromptCard } from "@/components/code-block";
-import { removeUserPrompt, useUserPrompts } from "@/lib/user-prompts";
+import { SaveAsPromptDialog } from "@/components/save-as-prompt-dialog";
+import {
+  removeUserPrompt,
+  useUserPrompts,
+  type UserPrompt,
+} from "@/lib/user-prompts";
 
 type Prompt = {
   id: string;
@@ -110,9 +116,16 @@ export default function PromptsPage() {
   const [query, setQuery] = useState("");
   const userPrompts = useUserPrompts();
 
+  // Edit dialog state. Lifted to the page level so it survives switching
+  // between the list and detail views without the dialog unmounting.
+  const [editDialog, setEditDialog] = useState<{
+    open: boolean;
+    prompt: UserPrompt | null;
+  }>({ open: false, prompt: null });
+
   // User-saved prompts come first (newest at the top from the hook), then the
   // curated mock set. We tag user ones so the UI can show a "Saved" badge and
-  // the detail view can offer a Delete action.
+  // the detail view can offer Edit / Delete actions.
   const allPrompts: Prompt[] = useMemo(() => {
     const mine: Prompt[] = userPrompts.map((p) => ({
       id: p.id,
@@ -129,24 +142,14 @@ export default function PromptsPage() {
       ? allPrompts.find((p) => p.id === selectedId) ?? null
       : null;
 
-  // If the selected user prompt was deleted (e.g. via the detail page), fall
-  // back to the list cleanly instead of rendering an empty detail.
-  if (selectedId !== null && !selected) {
-    return (
-      <PromptList
-        prompts={allPrompts}
-        query={query}
-        onQueryChange={setQuery}
-        onOpen={setSelectedId}
-      />
-    );
-  }
-
-  if (selected) {
-    return (
-      <PromptDetail prompt={selected} onBack={() => setSelectedId(null)} />
-    );
-  }
+  // Open the edit dialog for the currently selected user prompt. We look the
+  // UserPrompt up by id from the live `userPrompts` array (rather than passing
+  // the merged Prompt down) so updates from the dialog stay in sync.
+  const handleEdit = (id: string) => {
+    const target = userPrompts.find((p) => p.id === id);
+    if (!target) return;
+    setEditDialog({ open: true, prompt: target });
+  };
 
   const q = query.trim().toLowerCase();
   const visible = q
@@ -157,13 +160,50 @@ export default function PromptsPage() {
       )
     : allPrompts;
 
+  // Decide which view to render. If the user navigates to a user-prompt that
+  // then gets deleted, fall back cleanly to the list.
+  let view: React.ReactNode;
+  if (selectedId !== null && !selected) {
+    view = (
+      <PromptList
+        prompts={visible}
+        query={query}
+        onQueryChange={setQuery}
+        onOpen={setSelectedId}
+      />
+    );
+  } else if (selected) {
+    view = (
+      <PromptDetail
+        prompt={selected}
+        onBack={() => setSelectedId(null)}
+        onEdit={selected.isUser ? () => handleEdit(selected.id) : undefined}
+      />
+    );
+  } else {
+    view = (
+      <PromptList
+        prompts={visible}
+        query={query}
+        onQueryChange={setQuery}
+        onOpen={setSelectedId}
+      />
+    );
+  }
+
   return (
-    <PromptList
-      prompts={visible}
-      query={query}
-      onQueryChange={setQuery}
-      onOpen={setSelectedId}
-    />
+    <>
+      {view}
+      <SaveAsPromptDialog
+        open={editDialog.open}
+        onOpenChange={(open) =>
+          // Clear the editing target when the dialog closes so we don't hold
+          // a stale reference if the user opens Edit on a different prompt next.
+          setEditDialog(open ? (s) => ({ ...s, open }) : { open: false, prompt: null })
+        }
+        editingPrompt={editDialog.prompt}
+      />
+    </>
   );
 }
 
@@ -300,9 +340,12 @@ function PromptListItem({
 function PromptDetail({
   prompt,
   onBack,
+  onEdit,
 }: {
   prompt: Prompt;
   onBack: () => void;
+  /** Only provided for user-saved prompts. */
+  onEdit?: () => void;
 }) {
   const [, setLocation] = useLocation();
 
@@ -356,13 +399,27 @@ function PromptDetail({
           <Send className="w-3.5 h-3.5" aria-hidden="true" />
           Send to Chat
         </button>
+        {prompt.isUser && onEdit && (
+          <button
+            type="button"
+            onClick={onEdit}
+            data-testid="button-edit-prompt"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-white/75 hover:text-white hover:bg-white/[0.06] transition-colors"
+            style={{
+              border: "1px solid rgba(255,255,255,0.12)",
+            }}
+          >
+            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+            Edit
+          </button>
+        )}
         {prompt.isUser && (
           <button
             type="button"
             onClick={() => {
               if (
                 window.confirm(
-                  `Delete "${prompt.title}" from your saved prompts?`,
+                  `Delete "${prompt.title}" from your saved prompts?\n\nThis can't be undone.`,
                 )
               ) {
                 removeUserPrompt(prompt.id);

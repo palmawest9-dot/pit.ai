@@ -81,8 +81,53 @@ export function addUserPrompt(input: {
   return prompt;
 }
 
+/**
+ * Patch an existing user prompt by id. Only the provided fields are updated;
+ * createdAt and id are preserved. Returns the updated prompt, or null if no
+ * prompt with that id exists.
+ */
+export function updateUserPrompt(
+  id: string,
+  patch: Partial<Pick<UserPrompt, "title" | "description" | "content">>,
+): UserPrompt | null {
+  const all = readAll();
+  const idx = all.findIndex((p) => p.id === id);
+  if (idx === -1) return null;
+  const current = all[idx];
+  const updated: UserPrompt = {
+    ...current,
+    title: patch.title !== undefined ? patch.title : current.title,
+    description:
+      patch.description !== undefined ? patch.description : current.description,
+    content: patch.content !== undefined ? patch.content : current.content,
+  };
+  const next = [...all];
+  next[idx] = updated;
+  writeAll(next);
+  return updated;
+}
+
 export function removeUserPrompt(id: string) {
   writeAll(readAll().filter((p) => p.id !== id));
+}
+
+/**
+ * Returns the first existing user prompt whose content matches the given
+ * content (after trimming whitespace), or null if none match. Pass `excludeId`
+ * to ignore a specific prompt — useful in edit mode so a prompt isn't flagged
+ * as a duplicate of itself.
+ */
+export function findDuplicateContent(
+  content: string,
+  excludeId?: string,
+): UserPrompt | null {
+  const target = content.trim();
+  if (!target) return null;
+  for (const p of readAll()) {
+    if (excludeId && p.id === excludeId) continue;
+    if (p.content.trim() === target) return p;
+  }
+  return null;
 }
 
 /**

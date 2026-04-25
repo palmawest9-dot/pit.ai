@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Bookmark } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Bookmark, Pencil, AlertTriangle } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -8,12 +8,20 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { addUserPrompt } from "@/lib/user-prompts";
+import {
+  addUserPrompt,
+  updateUserPrompt,
+  useUserPrompts,
+  type UserPrompt,
+} from "@/lib/user-prompts";
 
 type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialContent: string;
+  /** Pre-fill the content textarea (create mode). Ignored when editingPrompt is set. */
+  initialContent?: string;
+  /** When provided, the dialog enters edit mode and updates this prompt instead of adding a new one. */
+  editingPrompt?: UserPrompt | null;
   onSaved?: () => void;
 };
 
@@ -26,39 +34,85 @@ const fieldStyle: React.CSSProperties = {
 export function SaveAsPromptDialog({
   open,
   onOpenChange,
-  initialContent,
+  initialContent = "",
+  editingPrompt = null,
   onSaved,
 }: Props) {
+  const isEdit = editingPrompt !== null;
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [content, setContent] = useState(initialContent);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Reset every time the dialog opens with a (potentially new) message.
+  // Live snapshot of user prompts so duplicate detection updates if another
+  // tab adds/removes a prompt while this dialog is open.
+  const allUserPrompts = useUserPrompts();
+
+  // Reset every time the dialog opens. In edit mode we pre-fill from the
+  // prompt being edited; in create mode we pre-fill content from the source
+  // message and leave title/description blank.
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    if (editingPrompt) {
+      setTitle(editingPrompt.title);
+      setDescription(editingPrompt.description);
+      setContent(editingPrompt.content);
+    } else {
       setTitle("");
       setDescription("");
       setContent(initialContent);
-      setError(null);
-      setSaving(false);
     }
-  }, [open, initialContent]);
+    setError(null);
+    setSaving(false);
+  }, [open, initialContent, editingPrompt]);
 
   const titleTrimmed = title.trim();
   const contentTrimmed = content.trim();
-  const canSave = titleTrimmed.length > 0 && contentTrimmed.length > 0 && !saving;
+
+  // Block save if another saved prompt has byte-identical (trimmed) content.
+  // In edit mode we exclude the prompt being edited so re-saving without
+  // changing the content is allowed.
+  const duplicate = useMemo<UserPrompt | null>(() => {
+    if (!contentTrimmed) return null;
+    return (
+      allUserPrompts.find(
+        (p) =>
+          p.id !== editingPrompt?.id && p.content.trim() === contentTrimmed,
+      ) ?? null
+    );
+  }, [allUserPrompts, contentTrimmed, editingPrompt?.id]);
+
+  const canSave =
+    titleTrimmed.length > 0 &&
+    contentTrimmed.length > 0 &&
+    !saving &&
+    !duplicate;
 
   const handleSave = () => {
     if (!canSave) return;
     setSaving(true);
     try {
-      addUserPrompt({
-        title: titleTrimmed,
-        description: description.trim(),
-        content, // preserve user's exact content (incl. trailing whitespace if intentional)
-      });
+      if (isEdit && editingPrompt) {
+        const updated = updateUserPrompt(editingPrompt.id, {
+          title: titleTrimmed,
+          description: description.trim(),
+          content, // preserve user's exact whitespace
+        });
+        if (!updated) {
+          setSaving(false);
+          setError(
+            "This prompt was deleted in another tab. Close this dialog and save it as a new one instead.",
+          );
+          return;
+        }
+      } else {
+        addUserPrompt({
+          title: titleTrimmed,
+          description: description.trim(),
+          content,
+        });
+      }
       onSaved?.();
       onOpenChange(false);
     } catch {
@@ -79,15 +133,21 @@ export function SaveAsPromptDialog({
           backdropFilter: "blur(24px)",
           WebkitBackdropFilter: "blur(24px)",
         }}
-        data-testid="dialog-save-as-prompt"
+        data-testid={isEdit ? "dialog-edit-prompt" : "dialog-save-as-prompt"}
       >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-white">
-            <Bookmark className="w-4 h-4 text-pink-400" aria-hidden="true" />
-            Save as prompt
+            {isEdit ? (
+              <Pencil className="w-4 h-4 text-pink-400" aria-hidden="true" />
+            ) : (
+              <Bookmark className="w-4 h-4 text-pink-400" aria-hidden="true" />
+            )}
+            {isEdit ? "Edit prompt" : "Save as prompt"}
           </DialogTitle>
           <DialogDescription className="text-white/55 text-sm">
-            Save this response to your prompt library so you can re-use it later.
+            {isEdit
+              ? "Rename your prompt or update its description and content."
+              : "Save this response to your prompt library so you can re-use it later."}
           </DialogDescription>
         </DialogHeader>
 
@@ -151,9 +211,36 @@ export function SaveAsPromptDialog({
               data-testid="textarea-prompt-content"
             />
             <p className="text-[11px] text-white/35">
-              Pre-filled from the message — edit freely before saving.
+              {isEdit
+                ? "Edit the prompt content directly."
+                : "Pre-filled from the message — edit freely before saving."}
             </p>
           </div>
+
+          {duplicate && (
+            <p
+              className="flex items-start gap-2 text-xs text-amber-200/95 px-3 py-2 rounded-lg"
+              style={{
+                background: "rgba(251,191,36,0.08)",
+                border: "1px solid rgba(251,191,36,0.3)",
+              }}
+              role="alert"
+              data-testid="warning-duplicate-prompt"
+            >
+              <AlertTriangle
+                className="w-3.5 h-3.5 mt-0.5 shrink-0 text-amber-300"
+                aria-hidden="true"
+              />
+              <span>
+                Identical content is already saved as{" "}
+                <strong className="font-semibold text-amber-100">
+                  “{duplicate.title}”
+                </strong>
+                . Edit that prompt instead, or change the content here to save
+                a new one.
+              </span>
+            </p>
+          )}
 
           {error && (
             <p
@@ -182,7 +269,11 @@ export function SaveAsPromptDialog({
             type="button"
             onClick={handleSave}
             disabled={!canSave}
-            data-testid="button-confirm-save-prompt"
+            data-testid={
+              isEdit
+                ? "button-confirm-edit-prompt"
+                : "button-confirm-save-prompt"
+            }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium text-white transition-all hover:brightness-110 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:brightness-100"
             style={{
               background: "linear-gradient(135deg, #db2777, #ec4899)",
@@ -191,8 +282,17 @@ export function SaveAsPromptDialog({
                 "inset 0 1px 0 rgba(255,255,255,0.18), 0 6px 18px rgba(219,39,119,0.3)",
             }}
           >
-            <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
-            Save to library
+            {isEdit ? (
+              <>
+                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                Save changes
+              </>
+            ) : (
+              <>
+                <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
+                Save to library
+              </>
+            )}
           </button>
         </DialogFooter>
       </DialogContent>
