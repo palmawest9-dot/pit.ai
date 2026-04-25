@@ -119,6 +119,10 @@ The server starts without most of these (logs warnings), except `PORT` and optio
 
 ---
 
+## User Dashboard (/dashboard)
+
+End-user dashboard at `artifacts/claude-bot/src/pages/dashboard.tsx`. Reuses existing endpoints (`GET /api/anthropic/conversations`, `GET /api/anthropic/conversations/:id/messages`, `/api/memory` GET/PUT/PATCH/DELETE) — no backend changes were needed. Embeds the shared `MemoryPanel` (with new `showClose?: boolean` prop, default `true`; passes `false` from the dashboard so no dead close button appears). Conversation switches use `AbortController` + immediate `setMessages(null)` to prevent stale-content races. Mid-session 401s call `useAuth().refresh()` to flip the page back to the sign-in card. Sidebar nav exposes a "Dashboard" button between Memory and Stats.
+
 ## Admin Panel (/admin2)
 
 The admin dashboard at `/admin2/*` in `artifacts/claude-bot` is a separate React SPA gated by `AdminGuard`.

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
-  Plus, MessageSquare, Trash2, Loader2, Sparkles, X, Settings, Check, LogOut, Send, Shield, BarChart3, Brain,
+  Plus, MessageSquare, Trash2, Loader2, Sparkles, X, Settings, Check, LogOut, Send, Shield, BarChart3, Brain, LayoutDashboard,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useAuthModal } from "@/lib/auth-modal-context";
@@ -509,6 +509,23 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           >
             <Brain className="w-3.5 h-3.5 shrink-0" />
             <span className="whitespace-nowrap">Memory</span>
+          </button>
+          <button
+            onClick={() => {
+              setLocation("/dashboard");
+              onClose();
+            }}
+            className={cn(
+              "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
+              location === "/dashboard"
+                ? "text-pink-300 bg-pink-500/15"
+                : "text-white/35 hover:text-white/70 hover:bg-white/5"
+            )}
+            data-testid="button-dashboard"
+            title="My dashboard"
+          >
+            <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
+            <span className="whitespace-nowrap">Dashboard</span>
           </button>
           <button
             onClick={() => {

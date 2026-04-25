@@ -8,7 +8,13 @@ const MAX_MEMORY = 1500;
 type MemoryResponse = { memory: string; autoEnabled: boolean };
 type Mode = "view" | "edit" | "confirmClear";
 
-export function MemoryPanel({ onClose }: { onClose: () => void }) {
+export function MemoryPanel({
+  onClose,
+  showClose = true,
+}: {
+  onClose: () => void;
+  showClose?: boolean;
+}) {
   const { toast } = useToast();
   const [draft, setDraft] = useState("");
   const [original, setOriginal] = useState("");
@@ -154,12 +160,14 @@ export function MemoryPanel({ onClose }: { onClose: () => void }) {
           <p className="text-xs font-semibold text-white/80 flex items-center gap-1.5">
             <Brain className="w-3.5 h-3.5 text-pink-300" /> Memory
           </p>
-          <button
-            onClick={onClose}
-            className="p-1 rounded-lg text-white/30 hover:text-white/70 hover:bg-white/5 transition-colors"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          {showClose && (
+            <button
+              onClick={onClose}
+              className="p-1 rounded-lg text-white/30 hover:text-white/70 hover:bg-white/5 transition-colors"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         <p className="text-[11px] text-white/45 leading-snug">
