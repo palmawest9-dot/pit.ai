@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Send, Sparkles, Loader2, Menu, ChevronDown, Bot,
   Paperclip, TrendingUp, PenLine, GraduationCap, Code2, Coffee, Mic, Asterisk, Square, CircleStop,
-  Copy, Check, ThumbsUp, ThumbsDown, RefreshCw,
+  Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Bookmark,
 } from "lucide-react";
 import { useLocation } from "wouter";
 import {
@@ -19,6 +19,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useChatStream } from "@/hooks/use-chat-stream";
 import { CodeBlock } from "@/components/code-block";
+import { SaveAsPromptDialog } from "@/components/save-as-prompt-dialog";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
@@ -189,11 +190,13 @@ function MessageActionBar({
   content,
   messageId,
   onRegenerate,
+  onSaveAsPrompt,
   disabled,
 }: {
   content: string;
   messageId: number;
   onRegenerate?: () => void;
+  onSaveAsPrompt?: (content: string) => void;
   disabled?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
@@ -248,6 +251,18 @@ function MessageActionBar({
           className={`${btnBase} ${btnIdle} disabled:opacity-30 disabled:cursor-not-allowed`}
         >
           <RefreshCw className="w-3.5 h-3.5" />
+        </button>
+      )}
+
+      {/* Save as prompt */}
+      {onSaveAsPrompt && (
+        <button
+          onClick={() => onSaveAsPrompt(content)}
+          title="Save as prompt"
+          className={`${btnBase} ${btnIdle}`}
+          data-testid={`button-save-as-prompt-${messageId}`}
+        >
+          <Bookmark className="w-3.5 h-3.5" />
         </button>
       )}
     </div>
@@ -1088,6 +1103,17 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
   const updateConversation = useUpdateAnthropicConversation();
   const { sendMessage, stopStreaming, isStreaming, streamedContent, streamingForConvId } = useChatStream(conversationId);
 
+  // Modal state for "Save as prompt" — one dialog instance shared by every
+  // assistant message in this conversation. We stash the source content here
+  // so the dialog can pre-fill its Content field.
+  const [savePromptDialog, setSavePromptDialog] = useState<{
+    open: boolean;
+    content: string;
+  }>({ open: false, content: "" });
+  const handleSaveAsPrompt = useCallback((content: string) => {
+    setSavePromptDialog({ open: true, content });
+  }, []);
+
   // Auto-send pending message from welcome screen (keyed per conversation ID to allow repeat flows)
   useEffect(() => {
     if (!conversationId || pendingSentRef.current === conversationId) return;
@@ -1514,6 +1540,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
                         content={msg.content}
                         messageId={msg.id}
                         onRegenerate={handleRegenerate}
+                        onSaveAsPrompt={handleSaveAsPrompt}
                         disabled={isStreaming}
                       />
                     )}
@@ -1712,6 +1739,14 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
           </p>
         </div>
       </div>
+
+      <SaveAsPromptDialog
+        open={savePromptDialog.open}
+        onOpenChange={(open) =>
+          setSavePromptDialog((s) => ({ ...s, open }))
+        }
+        initialContent={savePromptDialog.content}
+      />
     </main>
   );
 }

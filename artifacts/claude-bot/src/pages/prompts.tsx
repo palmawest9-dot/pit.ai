@@ -1,13 +1,23 @@
-import { useState } from "react";
-import { ArrowLeft, FileText, Sparkles, Search, Send } from "lucide-react";
+import { useMemo, useState } from "react";
+import {
+  ArrowLeft,
+  FileText,
+  Sparkles,
+  Search,
+  Send,
+  Bookmark,
+  Trash2,
+} from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { PromptCard } from "@/components/code-block";
+import { removeUserPrompt, useUserPrompts } from "@/lib/user-prompts";
 
 type Prompt = {
   id: string;
   title: string;
   description: string;
   content: string;
+  isUser?: boolean;
 };
 
 const MOCK_PROMPTS: Prompt[] = [
@@ -98,11 +108,39 @@ After the one-liner, include a 2-line comment explaining what each pipe stage do
 export default function PromptsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const userPrompts = useUserPrompts();
+
+  // User-saved prompts come first (newest at the top from the hook), then the
+  // curated mock set. We tag user ones so the UI can show a "Saved" badge and
+  // the detail view can offer a Delete action.
+  const allPrompts: Prompt[] = useMemo(() => {
+    const mine: Prompt[] = userPrompts.map((p) => ({
+      id: p.id,
+      title: p.title,
+      description: p.description,
+      content: p.content,
+      isUser: true,
+    }));
+    return [...mine, ...MOCK_PROMPTS];
+  }, [userPrompts]);
 
   const selected =
     selectedId !== null
-      ? MOCK_PROMPTS.find((p) => p.id === selectedId) ?? null
+      ? allPrompts.find((p) => p.id === selectedId) ?? null
       : null;
+
+  // If the selected user prompt was deleted (e.g. via the detail page), fall
+  // back to the list cleanly instead of rendering an empty detail.
+  if (selectedId !== null && !selected) {
+    return (
+      <PromptList
+        prompts={allPrompts}
+        query={query}
+        onQueryChange={setQuery}
+        onOpen={setSelectedId}
+      />
+    );
+  }
 
   if (selected) {
     return (
@@ -112,12 +150,12 @@ export default function PromptsPage() {
 
   const q = query.trim().toLowerCase();
   const visible = q
-    ? MOCK_PROMPTS.filter(
+    ? allPrompts.filter(
         (p) =>
           p.title.toLowerCase().includes(q) ||
           p.description.toLowerCase().includes(q),
       )
-    : MOCK_PROMPTS;
+    : allPrompts;
 
   return (
     <PromptList
@@ -233,12 +271,25 @@ function PromptListItem({
         <span className="text-[11px] font-semibold uppercase tracking-wide text-pink-300/80">
           Prompt
         </span>
+        {prompt.isUser && (
+          <span
+            className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-violet-300/90 px-1.5 py-0.5 rounded"
+            style={{
+              background: "rgba(167,139,250,0.12)",
+              border: "1px solid rgba(167,139,250,0.25)",
+            }}
+            data-testid={`badge-saved-${prompt.id}`}
+          >
+            <Bookmark className="w-2.5 h-2.5" aria-hidden="true" />
+            Saved
+          </span>
+        )}
       </div>
       <h3 className="text-base font-semibold text-white leading-tight">
         {prompt.title}
       </h3>
       <p className="text-xs text-white/55 leading-relaxed line-clamp-3">
-        {prompt.description}
+        {prompt.description || (prompt.isUser ? "Saved from chat" : "")}
       </p>
     </button>
   );
@@ -305,6 +356,26 @@ function PromptDetail({
           <Send className="w-3.5 h-3.5" aria-hidden="true" />
           Send to Chat
         </button>
+        {prompt.isUser && (
+          <button
+            type="button"
+            onClick={() => {
+              if (
+                window.confirm(
+                  `Delete "${prompt.title}" from your saved prompts?`,
+                )
+              ) {
+                removeUserPrompt(prompt.id);
+                onBack();
+              }
+            }}
+            data-testid="button-delete-prompt"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-red-300/85 hover:text-red-200 hover:bg-red-500/10 transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            Delete
+          </button>
+        )}
         <p className="text-[11px] text-white/40">
           We'll drop this prompt into the chat input — you can edit it before sending.
         </p>
