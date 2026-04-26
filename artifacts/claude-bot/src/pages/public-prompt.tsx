@@ -1,11 +1,20 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { FileText, Send, ArrowLeft, Loader2, Lock } from "lucide-react";
+import {
+  ArrowBigUp,
+  ArrowLeft,
+  FileText,
+  Loader2,
+  Lock,
+  Send,
+} from "lucide-react";
 import { PromptCard } from "@/components/code-block";
 import {
   fetchPublicPrompt,
+  setPromptVote,
   type PublicPrompt,
 } from "@/lib/user-prompts";
+import { useAuthModal } from "@/lib/auth-modal-context";
 
 /**
  * Public, read-only view of a shared prompt at /prompts/:id/public.
@@ -29,6 +38,10 @@ type State =
 export default function PublicPromptPage({ id }: { id: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [, setLocation] = useLocation();
+  const { requireAuth } = useAuthModal();
+  // In-flight guard for the upvote toggle: rapid double-clicks are dropped
+  // so a slow click #1 response can't overwrite click #2's optimistic state.
+  const voteInFlight = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -63,6 +76,75 @@ export default function PublicPromptPage({ id }: { id: string }) {
   const handleUse = () => {
     if (state.kind !== "ready") return;
     setLocation(`/?prompt=${encodeURIComponent(state.prompt.content)}`);
+  };
+
+  const handleVote = () => {
+    if (state.kind !== "ready") return;
+    const prompt = state.prompt;
+    requireAuth(
+      () => {
+        void runVoteToggle(prompt.id, !prompt.hasVoted);
+      },
+      { intro: "Sign in to upvote this prompt." },
+    );
+  };
+
+  const runVoteToggle = async (promptId: string, next: boolean) => {
+    if (voteInFlight.current) return;
+    voteInFlight.current = true;
+    let prevSnapshot:
+      | { voteCount: number; hasVoted: boolean }
+      | null = null;
+    setState((s) => {
+      if (s.kind !== "ready" || s.prompt.id !== promptId) return s;
+      prevSnapshot = {
+        voteCount: s.prompt.voteCount,
+        hasVoted: s.prompt.hasVoted,
+      };
+      return {
+        kind: "ready",
+        prompt: {
+          ...s.prompt,
+          hasVoted: next,
+          voteCount: Math.max(0, s.prompt.voteCount + (next ? 1 : -1)),
+        },
+      };
+    });
+    try {
+      const result = await setPromptVote(promptId, next);
+      if (result === null) {
+        // Server says the prompt is gone or no longer public — collapse to
+        // the same not-found state anonymous viewers see.
+        setState({ kind: "missing" });
+        return;
+      }
+      setState((s) =>
+        s.kind === "ready" && s.prompt.id === promptId
+          ? {
+              kind: "ready",
+              prompt: {
+                ...s.prompt,
+                voteCount: result.voteCount,
+                hasVoted: result.hasVoted,
+              },
+            }
+          : s,
+      );
+    } catch {
+      if (prevSnapshot) {
+        const snapshot = prevSnapshot;
+        setState((s) =>
+          s.kind === "ready" && s.prompt.id === promptId
+            ? {
+                kind: "ready",
+                prompt: { ...s.prompt, ...snapshot },
+              }
+            : s,
+        );
+      }
+    } finally {
+      voteInFlight.current = false;
+    }
   };
 
   return (
@@ -153,6 +235,26 @@ export default function PublicPromptPage({ id }: { id: string }) {
             >
               <Send className="w-3.5 h-3.5" aria-hidden="true" />
               Use this prompt
+            </button>
+            <button
+              type="button"
+              onClick={handleVote}
+              aria-pressed={state.prompt.hasVoted}
+              aria-label={`Upvote — ${state.prompt.voteCount} ${state.prompt.voteCount === 1 ? "vote" : "votes"}`}
+              data-testid="button-public-vote"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${
+                state.prompt.hasVoted
+                  ? "text-amber-200 bg-amber-400/10 border-amber-300/30 hover:bg-amber-400/15"
+                  : "text-white/80 bg-white/[0.05] border-white/10 hover:bg-white/[0.08] hover:text-white"
+              }`}
+            >
+              <ArrowBigUp
+                className={`w-4 h-4 ${state.prompt.hasVoted ? "fill-amber-300" : ""}`}
+                aria-hidden="true"
+              />
+              <span data-testid="public-prompt-vote-count">
+                {state.prompt.voteCount}
+              </span>
             </button>
             <p className="text-[11px] text-white/40">
               We'll drop this prompt into the chat input — you can edit it

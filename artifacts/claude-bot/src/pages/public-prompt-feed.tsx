@@ -1,13 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { Globe2, Loader2, Send, Sparkles } from "lucide-react";
+import { ArrowBigUp, Globe2, Loader2, Send, Sparkles } from "lucide-react";
 import {
   fetchPublicPromptFeed,
+  setPromptVote,
   PROMPT_CATEGORIES,
   DEFAULT_CATEGORY,
   type PromptCategory,
   type PublicPrompt,
 } from "@/lib/user-prompts";
+import { useAuthModal } from "@/lib/auth-modal-context";
 
 /**
  * Public feed page at /prompts/public — anonymous browsable list of every
@@ -30,6 +32,13 @@ type State =
 export default function PublicPromptFeedPage() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [, setLocation] = useLocation();
+  const { requireAuth } = useAuthModal();
+  // Per-prompt vote-toggle in-flight guard. Same shape as the favorite /
+  // public locks in lib/user-prompts.ts: a rapid double-click on the SAME
+  // upvote button is dropped (returns immediately) so click #1's late
+  // server response can't overwrite the optimistic state from click #2.
+  // Toggles on different cards never block each other.
+  const voteInFlight = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
@@ -57,6 +66,96 @@ export default function PublicPromptFeedPage() {
 
   const handleUse = (prompt: PublicPrompt) => {
     setLocation(`/?prompt=${encodeURIComponent(prompt.content)}`);
+  };
+
+  // Toggle this user's upvote on a card. If they're not signed in, the
+  // auth modal opens first and the action runs after a successful sign-in
+  // (see AuthModalProvider's `requireAuth` contract).
+  const handleVote = (prompt: PublicPrompt) => {
+    requireAuth(
+      () => {
+        void runVoteToggle(prompt.id, !prompt.hasVoted);
+      },
+      { intro: "Sign in to upvote prompts you like." },
+    );
+  };
+
+  const runVoteToggle = async (promptId: string, next: boolean) => {
+    if (voteInFlight.current.has(promptId)) return;
+    voteInFlight.current.add(promptId);
+    // Optimistic flip in the page's local state. We snapshot the previous
+    // {voteCount, hasVoted} for that one row so we can roll back on failure
+    // without stomping over concurrent updates to other rows.
+    let prevSnapshot:
+      | { voteCount: number; hasVoted: boolean }
+      | null = null;
+    setState((s) => {
+      if (s.kind !== "ready") return s;
+      const next_prompts = s.prompts.map((p) => {
+        if (p.id !== promptId) return p;
+        prevSnapshot = { voteCount: p.voteCount, hasVoted: p.hasVoted };
+        return {
+          ...p,
+          hasVoted: next,
+          voteCount: Math.max(0, p.voteCount + (next ? 1 : -1)),
+        };
+      });
+      return { kind: "ready", prompts: next_prompts };
+    });
+    try {
+      const result = await setPromptVote(promptId, next);
+      if (result === null) {
+        // Server says the prompt is gone or no longer public — drop it.
+        setState((s) =>
+          s.kind === "ready"
+            ? {
+                kind: "ready",
+                prompts: s.prompts.filter((p) => p.id !== promptId),
+              }
+            : s,
+        );
+        return;
+      }
+      // Replace optimistic guess with server truth (handles e.g. our +1
+      // landing on a row that already had this user's vote — server says
+      // count is unchanged).
+      setState((s) =>
+        s.kind === "ready"
+          ? {
+              kind: "ready",
+              prompts: s.prompts.map((p) =>
+                p.id === promptId
+                  ? {
+                      ...p,
+                      voteCount: result.voteCount,
+                      hasVoted: result.hasVoted,
+                    }
+                  : p,
+              ),
+            }
+          : s,
+      );
+    } catch {
+      // Roll back the optimistic flip on transport / 401 / other errors.
+      // The error is intentionally swallowed UI-side: the rollback itself
+      // is the user-visible signal that the action didn't take. (A toast
+      // would be nicer but is out of scope for this task.)
+      if (prevSnapshot) {
+        const snapshot = prevSnapshot;
+        setState((s) =>
+          s.kind === "ready"
+            ? {
+                kind: "ready",
+                prompts: s.prompts.map((p) =>
+                  p.id === promptId ? { ...p, ...snapshot } : p,
+                ),
+              }
+            : s,
+        );
+      }
+    } finally {
+      voteInFlight.current.delete(promptId);
+    }
   };
 
   return (
@@ -138,6 +237,7 @@ export default function PublicPromptFeedPage() {
                 key={p.id}
                 prompt={p}
                 onUse={() => handleUse(p)}
+                onVote={() => handleVote(p)}
               />
             ))}
           </ul>
@@ -150,14 +250,16 @@ export default function PublicPromptFeedPage() {
 function PublicPromptCard({
   prompt,
   onUse,
+  onVote,
 }: {
   prompt: PublicPrompt;
   onUse: () => void;
+  onVote: () => void;
 }) {
   const style =
     CATEGORY_STYLES[prompt.category] ?? CATEGORY_STYLES[DEFAULT_CATEGORY];
-  // The whole card is a relative container so the Use button can sit as a
-  // SIBLING of the navigation link (HTML disallows nested <a>/<button>).
+  // The whole card is a relative container so the action buttons can sit
+  // as SIBLINGS of the navigation link (HTML disallows nested <a>/<button>).
   return (
     <li
       className="relative flex flex-col rounded-xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.05] transition-colors"
@@ -185,7 +287,13 @@ function PublicPromptCard({
           </p>
         )}
       </Link>
-      <div className="flex items-center justify-end gap-2 px-4 pb-3 pt-1">
+      <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-1">
+        <UpvoteButton
+          promptId={prompt.id}
+          voteCount={prompt.voteCount}
+          hasVoted={prompt.hasVoted}
+          onClick={onVote}
+        />
         <button
           type="button"
           onClick={onUse}
@@ -197,6 +305,58 @@ function PublicPromptCard({
         </button>
       </div>
     </li>
+  );
+}
+
+/**
+ * Reusable upvote control: arrow icon + numeric count, color shifts
+ * between neutral (not voted) and amber (voted). The button always shows
+ * the count even when nobody has voted yet (renders as `0`) — keeps card
+ * widths stable across the grid and lets users see at a glance how many
+ * prompts have any traction.
+ *
+ * `aria-pressed` toggles for screen readers; the visible label includes
+ * the current count for the same reason.
+ */
+function UpvoteButton({
+  promptId,
+  voteCount,
+  hasVoted,
+  onClick,
+  size = "sm",
+}: {
+  promptId: string;
+  voteCount: number;
+  hasVoted: boolean;
+  onClick: () => void;
+  size?: "sm" | "md";
+}) {
+  const sizing =
+    size === "md"
+      ? "px-3 py-1.5 text-xs gap-1.5"
+      : "px-2 py-1 text-[11px] gap-1";
+  const iconSize = size === "md" ? "w-4 h-4" : "w-3.5 h-3.5";
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={hasVoted}
+      aria-label={`Upvote — ${voteCount} ${voteCount === 1 ? "vote" : "votes"}`}
+      data-testid={`public-feed-vote-${promptId}`}
+      className={`inline-flex items-center rounded-md font-medium border transition-colors ${sizing} ${
+        hasVoted
+          ? "text-amber-200 bg-amber-400/10 border-amber-300/30 hover:bg-amber-400/15"
+          : "text-white/70 bg-white/[0.04] border-white/10 hover:bg-white/[0.08] hover:text-white/90"
+      }`}
+    >
+      <ArrowBigUp
+        className={`${iconSize} ${hasVoted ? "fill-amber-300" : ""}`}
+        aria-hidden="true"
+      />
+      <span data-testid={`public-feed-vote-count-${promptId}`}>
+        {voteCount}
+      </span>
+    </button>
   );
 }
 

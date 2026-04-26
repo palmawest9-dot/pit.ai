@@ -1,7 +1,12 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
 import { and, desc, eq, sql } from "drizzle-orm";
-import { db, userPrompts, type UserPromptRow } from "@workspace/db";
+import {
+  db,
+  userPrompts,
+  promptVotes,
+  type UserPromptRow,
+} from "@workspace/db";
 
 const router: IRouter = Router();
 
@@ -176,6 +181,109 @@ router.post("/prompts/:id/use", async (req, res) => {
     return;
   }
   res.json({ prompt: serialize(updated) });
+});
+
+/**
+ * Toggle this user's upvote on a public prompt.
+ *
+ * Both POST (vote) and DELETE (unvote) are intentionally idempotent in the
+ * shape of their state change: POST uses `ON CONFLICT DO NOTHING` so a
+ * double-click can't error out, and DELETE returning zero rows is treated
+ * as success. Both return the current `voteCount` and `hasVoted=true|false`
+ * so the client can replace its optimistic state with server truth in one
+ * round-trip.
+ *
+ * Privacy: the response never names other voters; only the aggregate count
+ * + the calling user's own membership is exposed.
+ *
+ * Visibility: voting is only allowed on prompts whose owner has flipped
+ * `is_public = true`. We collapse "missing", "private", and "owner-only"
+ * into a single 404 — anonymous (and signed-in non-owner) callers should
+ * not be able to probe for the existence of private prompts. Owners can
+ * vote on their own public prompts; that's harmless and keeps the rule
+ * simple ("if you can read it via /prompts/public, you can upvote it").
+ *
+ * The unvote path enforces the same `is_public` gate so a prompt that's
+ * been retracted to private doesn't become a write target. Existing votes
+ * persist in the table; if the owner re-publishes, the count rebounds.
+ */
+async function loadPublicPromptOr404(
+  res: import("express").Response,
+  promptId: number,
+): Promise<true | false> {
+  const [row] = await db
+    .select({ id: userPrompts.id })
+    .from(userPrompts)
+    .where(
+      and(eq(userPrompts.id, promptId), eq(userPrompts.isPublic, true)),
+    );
+  if (!row) {
+    res.status(404).json({ error: "Prompt not found" });
+    return false;
+  }
+  return true;
+}
+
+async function readVoteState(
+  promptId: number,
+  userId: number,
+): Promise<{ voteCount: number; hasVoted: boolean }> {
+  // Two cheap point lookups, not a join — keeps each handler's intent
+  // obvious and dodges the GROUP BY churn we'd otherwise need just to
+  // produce two scalars.
+  const [{ count }] = await db
+    .select({ count: sql<number>`COUNT(*)::int` })
+    .from(promptVotes)
+    .where(eq(promptVotes.promptId, promptId));
+  const [mine] = await db
+    .select({ userId: promptVotes.userId })
+    .from(promptVotes)
+    .where(
+      and(
+        eq(promptVotes.promptId, promptId),
+        eq(promptVotes.userId, userId),
+      ),
+    );
+  return { voteCount: count ?? 0, hasVoted: !!mine };
+}
+
+router.post("/prompts/:id/vote", async (req, res) => {
+  const userId = req.userId!;
+  const parsedId = IdParam.safeParse(req.params);
+  if (!parsedId.success) {
+    res.status(404).json({ error: "Prompt not found" });
+    return;
+  }
+  if (!(await loadPublicPromptOr404(res, parsedId.data.id))) return;
+  // ON CONFLICT DO NOTHING makes the POST idempotent: a rapid double-click
+  // (or retry after network jitter) doesn't 409 the user, it just confirms
+  // the existing vote.
+  await db
+    .insert(promptVotes)
+    .values({ userId, promptId: parsedId.data.id })
+    .onConflictDoNothing();
+  const state = await readVoteState(parsedId.data.id, userId);
+  res.json(state);
+});
+
+router.delete("/prompts/:id/vote", async (req, res) => {
+  const userId = req.userId!;
+  const parsedId = IdParam.safeParse(req.params);
+  if (!parsedId.success) {
+    res.status(404).json({ error: "Prompt not found" });
+    return;
+  }
+  if (!(await loadPublicPromptOr404(res, parsedId.data.id))) return;
+  await db
+    .delete(promptVotes)
+    .where(
+      and(
+        eq(promptVotes.promptId, parsedId.data.id),
+        eq(promptVotes.userId, userId),
+      ),
+    );
+  const state = await readVoteState(parsedId.data.id, userId);
+  res.json(state);
 });
 
 router.delete("/prompts/:id", async (req, res) => {

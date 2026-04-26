@@ -54,10 +54,15 @@ export type UserPrompt = {
 };
 
 /**
- * Trimmed prompt shape returned by the public read endpoint
- * (GET /api/prompts/public/:id). Intentionally omits owner id, usage stats,
- * favorite/public flags, and timestamps — anonymous viewers don't need them
- * and we don't want to leak more than necessary.
+ * Trimmed prompt shape returned by the public read endpoints
+ * (GET /api/prompts/public and GET /api/prompts/public/:id). Intentionally
+ * omits owner id, usage stats, favorite/public flags, and timestamps —
+ * anonymous viewers don't need them and we don't want to leak more than
+ * necessary.
+ *
+ * `voteCount` is the aggregate upvote tally (visible to everyone).
+ * `hasVoted` is the calling user's own membership — true only when the
+ * caller is signed in AND has voted; the server never names other voters.
  */
 export type PublicPrompt = {
   id: string;
@@ -65,6 +70,8 @@ export type PublicPrompt = {
   description: string;
   content: string;
   category: PromptCategory;
+  voteCount: number;
+  hasVoted: boolean;
 };
 
 // ── API wire types ───────────────────────────────────────────────────────────
@@ -594,6 +601,30 @@ export async function setPromptPublic(
  * owners share / unshare — keeping a stale module-level cache here would
  * make Public ↔ Private toggles look broken to the next visitor.
  */
+type PublicPromptApi = {
+  id: number;
+  title: string;
+  description: string;
+  content: string;
+  category: string;
+  voteCount: number;
+  hasVoted: boolean;
+};
+
+function fromPublicApi(p: PublicPromptApi): PublicPrompt {
+  return {
+    id: String(p.id),
+    title: p.title,
+    description: p.description,
+    content: p.content,
+    category: isPromptCategory(p.category) ? p.category : DEFAULT_CATEGORY,
+    // Defensive defaults: rows from a stale API version that doesn't yet
+    // include vote fields shouldn't crash the UI.
+    voteCount: typeof p.voteCount === "number" ? p.voteCount : 0,
+    hasVoted: typeof p.hasVoted === "boolean" ? p.hasVoted : false,
+  };
+}
+
 export async function fetchPublicPromptFeed(): Promise<PublicPrompt[]> {
   const res = await fetch("/api/prompts/public", {
     credentials: "same-origin",
@@ -601,22 +632,8 @@ export async function fetchPublicPromptFeed(): Promise<PublicPrompt[]> {
   if (!res.ok) {
     throw new Error(`Couldn't load shared prompts (HTTP ${res.status})`);
   }
-  const body = await readJson<{
-    prompts: Array<{
-      id: number;
-      title: string;
-      description: string;
-      content: string;
-      category: string;
-    }>;
-  }>(res);
-  return (body.prompts ?? []).map((p) => ({
-    id: String(p.id),
-    title: p.title,
-    description: p.description,
-    content: p.content,
-    category: isPromptCategory(p.category) ? p.category : DEFAULT_CATEGORY,
-  }));
+  const body = await readJson<{ prompts: PublicPromptApi[] }>(res);
+  return (body.prompts ?? []).map(fromPublicApi);
 }
 
 export async function fetchPublicPrompt(
@@ -632,24 +649,44 @@ export async function fetchPublicPrompt(
   if (!res.ok) {
     throw new Error(`Couldn't load the prompt (HTTP ${res.status})`);
   }
-  const body = await readJson<{
-    prompt: {
-      id: number;
-      title: string;
-      description: string;
-      content: string;
-      category: string;
-    };
-  }>(res);
+  const body = await readJson<{ prompt: PublicPromptApi }>(res);
   if (!body?.prompt) return null;
+  return fromPublicApi(body.prompt);
+}
+
+/**
+ * Cast or revoke this user's upvote on a public prompt. Auth required —
+ * 401 surfaces as a thrown error so the caller can route the user through
+ * the auth modal. 404 (prompt missing or no longer public) returns null
+ * so the UI can drop the row.
+ *
+ * The request is intentionally idempotent at the server: voting twice or
+ * unvoting twice both succeed silently and return the current authoritative
+ * `{voteCount, hasVoted}` so the client can stop guessing.
+ */
+export async function setPromptVote(
+  id: string,
+  next: boolean,
+): Promise<{ voteCount: number; hasVoted: boolean } | null> {
+  if (!/^\d+$/.test(id)) return null;
+  const res = await fetch(
+    `/api/prompts/${encodeURIComponent(id)}/vote`,
+    {
+      method: next ? "POST" : "DELETE",
+      credentials: "same-origin",
+    },
+  );
+  if (res.status === 404) return null;
+  if (res.status === 401) {
+    throw new Error("You need to sign in to vote on prompts.");
+  }
+  if (!res.ok) {
+    throw new Error(`Couldn't update your vote (HTTP ${res.status})`);
+  }
+  const body = await readJson<{ voteCount: number; hasVoted: boolean }>(res);
   return {
-    id: String(body.prompt.id),
-    title: body.prompt.title,
-    description: body.prompt.description,
-    content: body.prompt.content,
-    category: isPromptCategory(body.prompt.category)
-      ? body.prompt.category
-      : DEFAULT_CATEGORY,
+    voteCount: typeof body.voteCount === "number" ? body.voteCount : 0,
+    hasVoted: !!body.hasVoted,
   };
 }
 
