@@ -5,8 +5,10 @@ import {
   fetchPublicPromptFeed,
   setPromptVote,
   PROMPT_CATEGORIES,
+  PUBLIC_FEED_SORTS,
   DEFAULT_CATEGORY,
   type PromptCategory,
+  type PublicFeedSort,
   type PublicPrompt,
 } from "@/lib/user-prompts";
 import { useAuthModal } from "@/lib/auth-modal-context";
@@ -29,8 +31,17 @@ type State =
   | { kind: "ready"; prompts: PublicPrompt[] }
   | { kind: "error"; message: string };
 
+// Visible labels for the sort dropdown. Order here drives the dropdown
+// option order; `newest` stays first as the default landing experience.
+const SORT_LABELS: Record<PublicFeedSort, string> = {
+  newest: "Newest",
+  votes: "Most upvoted",
+  trending: "Trending",
+};
+
 export default function PublicPromptFeedPage() {
   const [state, setState] = useState<State>({ kind: "loading" });
+  const [sort, setSort] = useState<PublicFeedSort>("newest");
   const [, setLocation] = useLocation();
   const { requireAuth } = useAuthModal();
   // Per-prompt vote-toggle in-flight guard. Same shape as the favorite /
@@ -40,12 +51,15 @@ export default function PublicPromptFeedPage() {
   // Toggles on different cards never block each other.
   const voteInFlight = useRef<Set<string>>(new Set());
 
+  // Refetch whenever the sort mode changes. The `cancelled` flag drops
+  // late responses from a previous sort that would otherwise overwrite
+  // the in-flight one (e.g. user clicks Newest → Votes → Trending fast).
   useEffect(() => {
     let cancelled = false;
     setState({ kind: "loading" });
     (async () => {
       try {
-        const prompts = await fetchPublicPromptFeed();
+        const prompts = await fetchPublicPromptFeed(sort);
         if (cancelled) return;
         setState({ kind: "ready", prompts });
       } catch (err) {
@@ -62,7 +76,7 @@ export default function PublicPromptFeedPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [sort]);
 
   const handleUse = (prompt: PublicPrompt) => {
     setLocation(`/?prompt=${encodeURIComponent(prompt.content)}`);
@@ -223,11 +237,14 @@ export default function PublicPromptFeedPage() {
 
       {state.kind === "ready" && state.prompts.length > 0 && (
         <>
-          <p className="text-xs text-white/40">
-            {state.prompts.length}{" "}
-            {state.prompts.length === 1 ? "prompt" : "prompts"} · newest
-            first
-          </p>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <p className="text-xs text-white/40">
+              {state.prompts.length}{" "}
+              {state.prompts.length === 1 ? "prompt" : "prompts"} ·{" "}
+              {SORT_LABELS[sort].toLowerCase()}
+            </p>
+            <SortPicker value={sort} onChange={setSort} />
+          </div>
           <ul
             className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"
             data-testid="public-feed-grid"
@@ -244,6 +261,38 @@ export default function PublicPromptFeedPage() {
         </>
       )}
     </PageShell>
+  );
+}
+
+/**
+ * Sort dropdown for the public feed. Plain `<select>` is intentional —
+ * native styling matches the system font picker, the page is short
+ * enough that a fancy custom popover would be overkill, and screen
+ * readers / keyboard users get the right behavior for free.
+ */
+function SortPicker({
+  value,
+  onChange,
+}: {
+  value: PublicFeedSort;
+  onChange: (next: PublicFeedSort) => void;
+}) {
+  return (
+    <label className="inline-flex items-center gap-1.5 text-[11px] text-white/55">
+      <span>Sort</span>
+      <select
+        value={value}
+        onChange={(e) => onChange(e.target.value as PublicFeedSort)}
+        data-testid="public-feed-sort"
+        className="bg-white/[0.06] border border-white/10 rounded-md px-2 py-1 text-xs text-white/85 hover:bg-white/[0.08] focus:outline-none focus:ring-1 focus:ring-white/20"
+      >
+        {PUBLIC_FEED_SORTS.map((mode) => (
+          <option key={mode} value={mode} className="bg-black">
+            {SORT_LABELS[mode]}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
 

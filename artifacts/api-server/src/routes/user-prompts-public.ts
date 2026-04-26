@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, sql, type SQL } from "drizzle-orm";
 import { db, userPrompts, promptVotes } from "@workspace/db";
 import { getOptionalUserId } from "../lib/optional-auth";
 
@@ -32,6 +32,62 @@ const router: IRouter = Router();
 const IdParam = z.object({
   id: z.coerce.number().int().positive(),
 });
+
+/**
+ * Supported sort modes for the public feed:
+ *
+ * - `newest`   — `created_at DESC` (default; preserves the original feed
+ *                contract so links shared before this change still land
+ *                on the same ordering).
+ * - `votes`    — `vote_count DESC`, tie-break `created_at DESC` so two
+ *                prompts with the same tally show the fresher one first.
+ * - `trending` — `vote_count + recent_usage_weight`, tie-break
+ *                `created_at DESC`. The recency boost is intentionally
+ *                tiny (capped at 5) so it nudges the order without
+ *                drowning out actual upvotes — a brand-new prompt with
+ *                no votes can't leapfrog one with multiple real upvotes.
+ *
+ * `recent_usage_weight = LEAST(usage_count, 5)` ONLY when the owner has
+ * touched the prompt within the last 7 days (via POST /prompts/:id/use,
+ * which fires on every "Send to Chat" click). Outside that window the
+ * boost decays cleanly to 0, so cold prompts naturally fall down the
+ * trending list without us having to age out old data on a schedule.
+ */
+const SORT_MODES = ["newest", "votes", "trending"] as const;
+type SortMode = (typeof SORT_MODES)[number];
+
+const FeedQuery = z.object({
+  sort: z.enum(SORT_MODES).default("newest"),
+});
+
+// Inline trending score so the same expression can drive both the SELECT
+// (so the client could read it later if we ever expose it) and the
+// ORDER BY. Kept as a plain `sql` fragment rather than a column alias to
+// avoid leaking the score into the public payload — readers don't need
+// to know the formula, just the resulting order.
+const trendingScoreSql = sql`
+  COUNT(${promptVotes.userId})
+  + CASE
+      WHEN ${userPrompts.lastUsedAt} > NOW() - INTERVAL '7 days'
+      THEN LEAST(${userPrompts.usageCount}, 5)
+      ELSE 0
+    END
+`;
+
+function orderByForSort(sort: SortMode): SQL[] {
+  switch (sort) {
+    case "votes":
+      return [
+        desc(sql`COUNT(${promptVotes.userId})`),
+        desc(userPrompts.createdAt),
+      ];
+    case "trending":
+      return [desc(trendingScoreSql), desc(userPrompts.createdAt)];
+    case "newest":
+    default:
+      return [desc(userPrompts.createdAt)];
+  }
+}
 
 /**
  * Build the SELECT projection used by both the feed and the single-prompt
@@ -76,6 +132,13 @@ function publicSelection(userIdForCheck: number) {
  * `?limit=&cursor=` here without changing the response shape.
  */
 router.get("/prompts/public", async (req, res) => {
+  // Invalid / unknown sort values silently fall back to `newest` rather
+  // than 400'ing — keeps shared/bookmarked links robust if we ever rename
+  // a sort mode. Defaulting also covers the no-query-string case.
+  const parsedQuery = FeedQuery.safeParse(req.query);
+  const sort: SortMode = parsedQuery.success
+    ? parsedQuery.data.sort
+    : "newest";
   const callerId = await getOptionalUserId(req);
   // 0 is a safe sentinel: `users.id` is a `serial`, so it never collides
   // with a real user id, and the `userId = 0` comparison just yields false.
@@ -86,8 +149,8 @@ router.get("/prompts/public", async (req, res) => {
     .leftJoin(promptVotes, eq(promptVotes.promptId, userPrompts.id))
     .where(eq(userPrompts.isPublic, true))
     .groupBy(userPrompts.id)
-    .orderBy(desc(userPrompts.createdAt));
-  res.json({ prompts: rows });
+    .orderBy(...orderByForSort(sort));
+  res.json({ prompts: rows, sort });
 });
 
 router.get("/prompts/public/:id", async (req, res) => {

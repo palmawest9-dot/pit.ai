@@ -625,10 +625,20 @@ function fromPublicApi(p: PublicPromptApi): PublicPrompt {
   };
 }
 
-export async function fetchPublicPromptFeed(): Promise<PublicPrompt[]> {
-  const res = await fetch("/api/prompts/public", {
-    credentials: "same-origin",
-  });
+/**
+ * Sort modes for the public feed. Mirror the server enum in
+ * `routes/user-prompts-public.ts` (`SORT_MODES`); when adding a new
+ * mode, add it in both places. Invalid values are treated as `newest`
+ * by the server, so a stale client never breaks the page.
+ */
+export const PUBLIC_FEED_SORTS = ["newest", "votes", "trending"] as const;
+export type PublicFeedSort = (typeof PUBLIC_FEED_SORTS)[number];
+
+export async function fetchPublicPromptFeed(
+  sort: PublicFeedSort = "newest",
+): Promise<PublicPrompt[]> {
+  const url = `/api/prompts/public?sort=${encodeURIComponent(sort)}`;
+  const res = await fetch(url, { credentials: "same-origin" });
   if (!res.ok) {
     throw new Error(`Couldn't load shared prompts (HTTP ${res.status})`);
   }
