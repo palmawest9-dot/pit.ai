@@ -4,6 +4,7 @@ import {
   integer,
   text,
   timestamp,
+  boolean,
   index,
 } from "drizzle-orm/pg-core";
 import { users } from "./users";
@@ -32,6 +33,9 @@ export const userPrompts = pgTable(
     // is nullable so "never used" is distinguishable from "used long ago".
     usageCount: integer("usage_count").notNull().default(0),
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+    // User-pinned prompts. Toggled via PATCH /api/prompts/:id with { isFavorite }.
+    // Existing rows backfill to false via the column default.
+    isFavorite: boolean("is_favorite").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

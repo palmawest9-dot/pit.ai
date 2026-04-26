@@ -43,6 +43,8 @@ export type UserPrompt = {
   usageCount: number;
   /** Epoch ms of the most recent use, or `null` if never used. */
   lastUsedAt: number | null;
+  /** True when the user has pinned this prompt to the top of the library. */
+  isFavorite: boolean;
   createdAt: number;
 };
 
@@ -56,6 +58,7 @@ type ApiPrompt = {
   category: string;
   usageCount: number;
   lastUsedAt: string | null;
+  isFavorite: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -71,6 +74,7 @@ function fromApi(row: ApiPrompt): UserPrompt {
     // back to safe defaults so the client doesn't crash on stale caches.
     usageCount: typeof row.usageCount === "number" ? row.usageCount : 0,
     lastUsedAt: row.lastUsedAt ? Date.parse(row.lastUsedAt) : null,
+    isFavorite: typeof row.isFavorite === "boolean" ? row.isFavorite : false,
     createdAt: Date.parse(row.createdAt),
   };
 }
@@ -119,7 +123,10 @@ async function apiPost(input: {
 async function apiPatch(
   id: string,
   patch: Partial<
-    Pick<UserPrompt, "title" | "description" | "content" | "category">
+    Pick<
+      UserPrompt,
+      "title" | "description" | "content" | "category" | "isFavorite"
+    >
   >,
 ): Promise<UserPrompt | null> {
   const res = await fetch(`/api/prompts/${encodeURIComponent(id)}`, {
@@ -335,7 +342,10 @@ export async function addUserPrompt(input: {
 export async function updateUserPrompt(
   id: string,
   patch: Partial<
-    Pick<UserPrompt, "title" | "description" | "content" | "category">
+    Pick<
+      UserPrompt,
+      "title" | "description" | "content" | "category" | "isFavorite"
+    >
   >,
 ): Promise<UserPrompt | null> {
   const updated = await apiPatch(id, patch);
@@ -408,6 +418,84 @@ export function recordPromptUsage(id: string): void {
       // remains; a future refresh will reconcile if it was wrong.
     }
   })();
+}
+
+/**
+ * Tracks favorite-toggle requests that are currently in flight, keyed by
+ * prompt id. Used to drop overlapping toggles on the SAME prompt so that a
+ * rapid double-click can't leave the cache inconsistent with the server:
+ * without this guard, click #1 might fail and roll back to "previous=false"
+ * AFTER click #2 had already optimistically set the state to true, leaving
+ * the UI showing false while the server stored true.
+ *
+ * Toggles on DIFFERENT prompts never block each other.
+ */
+const favoriteInFlight = new Set<string>();
+
+/**
+ * Toggle the favorite (pinned) state of a saved prompt.
+ *
+ * Optimistic: the cache flips immediately so the star button feels snappy
+ * and the list re-orders without waiting on the network. The server PATCH
+ * runs in the background; on success the authoritative row replaces the
+ * optimistic copy, on failure we roll back to the previous state so the
+ * UI never lies about the persisted state.
+ *
+ * Concurrency: if a toggle for the same prompt is already in flight, the
+ * new call is dropped (returns immediately). The user's most recent visible
+ * state is whatever the in-flight call resolves to; once it settles they
+ * can click again. This prevents cache/server divergence under rapid clicks.
+ *
+ * Mock prompts (non-numeric ids, no DB row) are no-ops — favoriting them
+ * would have nowhere to persist to.
+ */
+export async function setPromptFavorite(
+  id: string,
+  next: boolean,
+): Promise<void> {
+  if (!/^\d+$/.test(id)) return;
+
+  // Drop overlapping toggles on the same prompt. See comment on
+  // `favoriteInFlight` for the race this prevents.
+  if (favoriteInFlight.has(id)) return;
+
+  const idx = cache.findIndex((p) => p.id === id);
+  if (idx === -1) return;
+  const previous = cache[idx].isFavorite;
+  if (previous === next) return; // Nothing to do.
+
+  // Optimistic flip.
+  const optimistic = [...cache];
+  optimistic[idx] = { ...optimistic[idx], isFavorite: next };
+  setCache(optimistic);
+
+  favoriteInFlight.add(id);
+  try {
+    const updated = await apiPatch(id, { isFavorite: next });
+    if (!updated) {
+      // Server says the row is gone (deleted in another tab, etc.).
+      // Drop our cached copy so the list reflects reality.
+      if (cache.some((p) => p.id === id)) {
+        setCache(cache.filter((p) => p.id !== id));
+      }
+      return;
+    }
+    // Replace with authoritative row to pick up server-side updatedAt etc.
+    const i = cache.findIndex((p) => p.id === id);
+    if (i === -1) return;
+    const fresh = [...cache];
+    fresh[i] = updated;
+    setCache(fresh);
+  } catch {
+    // Roll the optimistic flip back so the UI matches the persisted state.
+    const i = cache.findIndex((p) => p.id === id);
+    if (i === -1) return;
+    const rollback = [...cache];
+    rollback[i] = { ...rollback[i], isFavorite: previous };
+    setCache(rollback);
+  } finally {
+    favoriteInFlight.delete(id);
+  }
 }
 
 export async function removeUserPrompt(id: string): Promise<void> {

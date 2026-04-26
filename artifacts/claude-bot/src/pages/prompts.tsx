@@ -11,6 +11,7 @@ import {
   Tag,
   ArrowUpDown,
   Activity,
+  Star,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { PromptCard } from "@/components/code-block";
@@ -18,6 +19,7 @@ import { SaveAsPromptDialog } from "@/components/save-as-prompt-dialog";
 import {
   recordPromptUsage,
   removeUserPrompt,
+  setPromptFavorite,
   useUserPrompts,
   PROMPT_CATEGORIES,
   DEFAULT_CATEGORY,
@@ -36,6 +38,11 @@ type Prompt = {
   usageCount: number;
   /** Epoch ms of the last "Send to Chat" click, or null if never used. */
   lastUsedAt: number | null;
+  /**
+   * Pinned by the user. Always false for mock prompts (no DB row to persist
+   * a flag on). Favorites bubble to the top of any sort mode.
+   */
+  isFavorite: boolean;
   /** Epoch ms of when the prompt was first saved (used for default sort). */
   createdAt: number;
 };
@@ -119,11 +126,14 @@ function categoryLabel(id: PromptCategory): string {
   );
 }
 
-// Mock prompts are defined without usage-tracking fields, then mapped to
-// full Prompt records below. They never accrue usage stats (no DB row to
-// update), so usageCount=0 and lastUsedAt=null make them sort to the bottom
-// of usage-based sorts.
-type MockPrompt = Omit<Prompt, "usageCount" | "lastUsedAt" | "createdAt">;
+// Mock prompts are defined without usage-tracking or favorite fields, then
+// mapped to full Prompt records below. They never accrue usage stats (no DB
+// row to update), so usageCount=0 / lastUsedAt=null / isFavorite=false make
+// them sort to the bottom of usage- and favorite-based sorts.
+type MockPrompt = Omit<
+  Prompt,
+  "usageCount" | "lastUsedAt" | "isFavorite" | "createdAt"
+>;
 
 const MOCK_PROMPTS_RAW: MockPrompt[] = [
   {
@@ -220,6 +230,7 @@ const MOCK_PROMPTS: Prompt[] = MOCK_PROMPTS_RAW.map((p) => ({
   ...p,
   usageCount: 0,
   lastUsedAt: null,
+  isFavorite: false,
   createdAt: 0,
 }));
 
@@ -228,6 +239,7 @@ export default function PromptsPage() {
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
   const [sortMode, setSortMode] = useState<SortMode>("newest");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
   const userPrompts = useUserPrompts();
 
   // Edit dialog state. Lifted to the page level so it survives switching
@@ -251,10 +263,18 @@ export default function PromptsPage() {
       isUser: true,
       usageCount: p.usageCount,
       lastUsedAt: p.lastUsedAt,
+      isFavorite: p.isFavorite,
       createdAt: p.createdAt,
     }));
     return [...mine, ...MOCK_PROMPTS];
   }, [userPrompts]);
+
+  // Favorites count powers the toggle's badge. Only user prompts can be
+  // favorited (mock prompts have no DB row to persist the flag).
+  const favoritesCount = useMemo(
+    () => allPrompts.filter((p) => p.isFavorite).length,
+    [allPrompts],
+  );
 
   // Counts per category across the *full* set, used to label the filter
   // dropdown options. Computed once per allPrompts change, not per render.
@@ -284,6 +304,7 @@ export default function PromptsPage() {
   const q = query.trim().toLowerCase();
   const visible = useMemo(() => {
     const filtered = allPrompts.filter((p) => {
+      if (favoritesOnly && !p.isFavorite) return false;
       if (categoryFilter !== "all" && p.category !== categoryFilter)
         return false;
       if (
@@ -297,29 +318,39 @@ export default function PromptsPage() {
 
     // Sort applied after filter. We never mutate `allPrompts` — copy first.
     // For "newest" the historical order (user prompts newest-first, mock at
-    // the bottom) is preserved by NOT calling sort.
-    if (sortMode === "newest") return filtered;
-
-    const sorted = [...filtered];
-    if (sortMode === "most-used") {
+    // the bottom) is preserved by skipping the secondary sort.
+    let sorted: Prompt[];
+    if (sortMode === "newest") {
+      sorted = filtered;
+    } else if (sortMode === "most-used") {
       // Highest usage first; tie-break by most-recent createdAt so newer
       // saves rank above older ones with the same count. Mock prompts
       // (count 0, createdAt 0) end up last as expected.
-      sorted.sort(
+      sorted = [...filtered].sort(
         (a, b) =>
           b.usageCount - a.usageCount || b.createdAt - a.createdAt,
       );
     } else {
       // "recently-used": most recent lastUsedAt first; null/never-used
       // fall to the bottom and sort among themselves by createdAt desc.
-      sorted.sort((a, b) => {
+      sorted = [...filtered].sort((a, b) => {
         const aTs = a.lastUsedAt ?? -Infinity;
         const bTs = b.lastUsedAt ?? -Infinity;
         return bTs - aTs || b.createdAt - a.createdAt;
       });
     }
-    return sorted;
-  }, [allPrompts, q, categoryFilter, sortMode]);
+
+    // Favorites always bubble to the top, regardless of sort mode. We use a
+    // STABLE secondary sort (Array.prototype.sort is stable since ES2019), so
+    // within each group (favorites / non-favorites) the underlying sort order
+    // is preserved. Skipped when filtering to favorites-only — every visible
+    // row would already be a favorite. Also skipped if there are no favorites
+    // at all so we don't burn cycles on a no-op pass.
+    if (favoritesOnly || sorted.every((p) => !p.isFavorite)) return sorted;
+    return [...sorted].sort(
+      (a, b) => Number(b.isFavorite) - Number(a.isFavorite),
+    );
+  }, [allPrompts, q, categoryFilter, sortMode, favoritesOnly]);
 
   // Decide which view to render. If the user navigates to a user-prompt that
   // then gets deleted, fall back cleanly to the list.
@@ -335,6 +366,9 @@ export default function PromptsPage() {
         categoryCounts={categoryCounts}
         sortMode={sortMode}
         onSortModeChange={setSortMode}
+        favoritesOnly={favoritesOnly}
+        onFavoritesOnlyChange={setFavoritesOnly}
+        favoritesCount={favoritesCount}
         onOpen={setSelectedId}
       />
     );
@@ -357,6 +391,9 @@ export default function PromptsPage() {
         categoryCounts={categoryCounts}
         sortMode={sortMode}
         onSortModeChange={setSortMode}
+        favoritesOnly={favoritesOnly}
+        onFavoritesOnlyChange={setFavoritesOnly}
+        favoritesCount={favoritesCount}
         onOpen={setSelectedId}
       />
     );
@@ -411,6 +448,9 @@ function PromptList({
   categoryCounts,
   sortMode,
   onSortModeChange,
+  favoritesOnly,
+  onFavoritesOnlyChange,
+  favoritesCount,
   onOpen,
 }: {
   prompts: Prompt[];
@@ -421,6 +461,9 @@ function PromptList({
   categoryCounts: Record<string, number>;
   sortMode: SortMode;
   onSortModeChange: (next: SortMode) => void;
+  favoritesOnly: boolean;
+  onFavoritesOnlyChange: (next: boolean) => void;
+  favoritesCount: number;
   onOpen: (id: string) => void;
 }) {
   return (
@@ -534,6 +577,46 @@ function PromptList({
             ))}
           </select>
         </div>
+
+        {/*
+          Favorites toggle. Pressed state matches the filled-star treatment
+          on the cards so the visual language stays consistent. aria-pressed
+          gives screen readers the on/off semantics that a button-as-toggle
+          needs.
+        */}
+        <button
+          type="button"
+          onClick={() => onFavoritesOnlyChange(!favoritesOnly)}
+          aria-pressed={favoritesOnly}
+          aria-label={
+            favoritesOnly ? "Show all prompts" : "Show only favorites"
+          }
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm transition-colors"
+          style={
+            favoritesOnly
+              ? {
+                  background: "rgba(251,191,36,0.14)",
+                  border: "1px solid rgba(251,191,36,0.45)",
+                  color: "rgb(253,224,71)",
+                  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06)",
+                }
+              : {
+                  background: "rgba(255,255,255,0.04)",
+                  border: "1px solid rgba(255,255,255,0.08)",
+                  color: "rgba(255,255,255,0.75)",
+                  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+                }
+          }
+          data-testid="button-favorites-filter"
+        >
+          <Star
+            className="w-3.5 h-3.5"
+            aria-hidden="true"
+            fill={favoritesOnly ? "currentColor" : "none"}
+            strokeWidth={2}
+          />
+          Favorites ({favoritesCount})
+        </button>
       </div>
 
       {prompts.length === 0 ? (
@@ -541,17 +624,19 @@ function PromptList({
           className="text-sm text-white/40 italic py-12 text-center"
           data-testid="text-prompts-empty"
         >
-          {query
-            ? `No prompts match “${query}”${
-                categoryFilter !== "all"
-                  ? ` in ${categoryLabel(categoryFilter as PromptCategory)}`
-                  : ""
-              }.`
-            : categoryFilter !== "all"
-              ? `No prompts in ${categoryLabel(
-                  categoryFilter as PromptCategory,
-                )} yet.`
-              : "No prompts yet."}
+          {favoritesOnly
+            ? "No favorite prompts yet. Tap the star on a card to pin it."
+            : query
+              ? `No prompts match “${query}”${
+                  categoryFilter !== "all"
+                    ? ` in ${categoryLabel(categoryFilter as PromptCategory)}`
+                    : ""
+                }.`
+              : categoryFilter !== "all"
+                ? `No prompts in ${categoryLabel(
+                    categoryFilter as PromptCategory,
+                  )} yet.`
+                : "No prompts yet."}
         </p>
       ) : (
         <ul
@@ -576,67 +661,105 @@ function PromptListItem({
   prompt: Prompt;
   onOpen: () => void;
 }) {
+  // The star button must NOT be nested inside the card button (HTML doesn't
+  // allow nested <button>s and would silently strip the inner one). We render
+  // both as siblings inside a relative wrapper; the star sits absolutely in
+  // the top-right corner. Padding-right on the card title row leaves room
+  // for the star so badges never collide with it.
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      data-testid={`button-prompt-${prompt.id}`}
-      className="w-full text-left rounded-2xl p-4 flex flex-col gap-2 transition-all hover:brightness-110 hover:-translate-y-[1px] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/60"
-      style={{
-        background: "rgba(255,255,255,0.035)",
-        border: "1px solid rgba(255,255,255,0.08)",
-        backdropFilter: "blur(12px)",
-        WebkitBackdropFilter: "blur(12px)",
-        boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
-      }}
-    >
-      <div className="flex items-center gap-2 flex-wrap text-pink-300">
-        <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-pink-300/80">
-          Prompt
-        </span>
-        <CategoryBadge
-          category={prompt.category}
-          testId={`badge-category-card-${prompt.id}`}
-        />
-        {prompt.isUser && (
-          <span
-            className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-violet-300/90 px-1.5 py-0.5 rounded"
-            style={{
-              background: "rgba(167,139,250,0.12)",
-              border: "1px solid rgba(167,139,250,0.25)",
-            }}
-            data-testid={`badge-saved-${prompt.id}`}
-          >
-            <Bookmark className="w-2.5 h-2.5" aria-hidden="true" />
-            Saved
+    <div className="relative">
+      <button
+        type="button"
+        onClick={onOpen}
+        data-testid={`button-prompt-${prompt.id}`}
+        className="w-full text-left rounded-2xl p-4 flex flex-col gap-2 transition-all hover:brightness-110 hover:-translate-y-[1px] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/60"
+        style={{
+          background: "rgba(255,255,255,0.035)",
+          border: "1px solid rgba(255,255,255,0.08)",
+          backdropFilter: "blur(12px)",
+          WebkitBackdropFilter: "blur(12px)",
+          boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+        }}
+      >
+        <div className="flex items-center gap-2 flex-wrap text-pink-300 pr-9">
+          <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-pink-300/80">
+            Prompt
           </span>
-        )}
-      </div>
-      <h3 className="text-base font-semibold text-white leading-tight">
-        {prompt.title}
-      </h3>
-      <p className="text-xs text-white/55 leading-relaxed line-clamp-3">
-        {prompt.description || (prompt.isUser ? "Saved from chat" : "")}
-      </p>
-      {prompt.isUser && prompt.usageCount > 0 && (
-        <div
-          className="mt-1 flex items-center gap-1.5 text-[11px] text-white/45"
-          data-testid={`usage-stats-card-${prompt.id}`}
-        >
-          <Activity
-            className="w-3 h-3 text-pink-300/70"
-            aria-hidden="true"
+          <CategoryBadge
+            category={prompt.category}
+            testId={`badge-category-card-${prompt.id}`}
           />
-          <span>
-            Used {prompt.usageCount} time{prompt.usageCount === 1 ? "" : "s"}
-            {prompt.lastUsedAt
-              ? ` · Last used ${formatRelativeTime(prompt.lastUsedAt)}`
-              : ""}
-          </span>
+          {prompt.isUser && (
+            <span
+              className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-violet-300/90 px-1.5 py-0.5 rounded"
+              style={{
+                background: "rgba(167,139,250,0.12)",
+                border: "1px solid rgba(167,139,250,0.25)",
+              }}
+              data-testid={`badge-saved-${prompt.id}`}
+            >
+              <Bookmark className="w-2.5 h-2.5" aria-hidden="true" />
+              Saved
+            </span>
+          )}
         </div>
+        <h3 className="text-base font-semibold text-white leading-tight">
+          {prompt.title}
+        </h3>
+        <p className="text-xs text-white/55 leading-relaxed line-clamp-3">
+          {prompt.description || (prompt.isUser ? "Saved from chat" : "")}
+        </p>
+        {prompt.isUser && prompt.usageCount > 0 && (
+          <div
+            className="mt-1 flex items-center gap-1.5 text-[11px] text-white/45"
+            data-testid={`usage-stats-card-${prompt.id}`}
+          >
+            <Activity
+              className="w-3 h-3 text-pink-300/70"
+              aria-hidden="true"
+            />
+            <span>
+              Used {prompt.usageCount} time{prompt.usageCount === 1 ? "" : "s"}
+              {prompt.lastUsedAt
+                ? ` · Last used ${formatRelativeTime(prompt.lastUsedAt)}`
+                : ""}
+            </span>
+          </div>
+        )}
+      </button>
+
+      {/*
+        Star toggle. Only meaningful for user-saved prompts (mock prompts
+        have no DB row to persist the flag). Sibling of the card button so
+        clicking the star never bubbles into "open detail". Optimistic — the
+        cache flip happens before the server replies.
+      */}
+      {prompt.isUser && (
+        <button
+          type="button"
+          onClick={() => setPromptFavorite(prompt.id, !prompt.isFavorite)}
+          aria-pressed={prompt.isFavorite}
+          aria-label={
+            prompt.isFavorite ? "Unpin from favorites" : "Pin to favorites"
+          }
+          title={
+            prompt.isFavorite ? "Unpin from favorites" : "Pin to favorites"
+          }
+          data-testid={`button-favorite-card-${prompt.id}`}
+          className="absolute top-2.5 right-2.5 inline-flex items-center justify-center w-7 h-7 rounded-lg transition-colors hover:bg-white/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300/60"
+        >
+          <Star
+            className={`w-4 h-4 ${
+              prompt.isFavorite ? "text-amber-300" : "text-white/35"
+            }`}
+            aria-hidden="true"
+            fill={prompt.isFavorite ? "currentColor" : "none"}
+            strokeWidth={2}
+          />
+        </button>
       )}
-    </button>
+    </div>
   );
 }
 
@@ -734,6 +857,35 @@ function PromptDetail({
           <Send className="w-3.5 h-3.5" aria-hidden="true" />
           Send to Chat
         </button>
+        {prompt.isUser && (
+          <button
+            type="button"
+            onClick={() => setPromptFavorite(prompt.id, !prompt.isFavorite)}
+            aria-pressed={prompt.isFavorite}
+            data-testid="button-favorite-detail"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors"
+            style={
+              prompt.isFavorite
+                ? {
+                    background: "rgba(251,191,36,0.14)",
+                    border: "1px solid rgba(251,191,36,0.45)",
+                    color: "rgb(253,224,71)",
+                  }
+                : {
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    color: "rgba(255,255,255,0.75)",
+                  }
+            }
+          >
+            <Star
+              className="w-3.5 h-3.5"
+              aria-hidden="true"
+              fill={prompt.isFavorite ? "currentColor" : "none"}
+              strokeWidth={2}
+            />
+            {prompt.isFavorite ? "Favorited" : "Favorite"}
+          </button>
+        )}
         {prompt.isUser && onEdit && (
           <button
             type="button"

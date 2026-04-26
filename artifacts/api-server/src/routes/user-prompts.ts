@@ -41,6 +41,7 @@ const UpdatePromptBody = z
     description: z.string().trim().max(DESCRIPTION_MAX).optional(),
     content: z.string().min(1).max(CONTENT_MAX).optional(),
     category: CategoryEnum.optional(),
+    isFavorite: z.boolean().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, {
     message: "At least one field must be provided",
@@ -65,6 +66,7 @@ function serialize(row: UserPromptRow) {
     // Nullable: `null` means the prompt has never been used. Serialize as
     // ISO so the client can `Date.parse()` it back without timezone issues.
     lastUsedAt: row.lastUsedAt ? row.lastUsedAt.toISOString() : null,
+    isFavorite: row.isFavorite,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
