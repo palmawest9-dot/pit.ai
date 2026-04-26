@@ -1,10 +1,34 @@
 import { useEffect, useState } from "react";
 
+// ── Categories ───────────────────────────────────────────────────────────────
+
+export const PROMPT_CATEGORIES = [
+  { id: "general", label: "General" },
+  { id: "coding", label: "Coding" },
+  { id: "writing", label: "Writing" },
+  { id: "marketing", label: "Marketing" },
+  { id: "research", label: "Research" },
+  { id: "analysis", label: "Analysis" },
+] as const;
+
+export type PromptCategory = (typeof PROMPT_CATEGORIES)[number]["id"];
+
+export const DEFAULT_CATEGORY: PromptCategory = "general";
+
+const CATEGORY_IDS: Set<string> = new Set(PROMPT_CATEGORIES.map((c) => c.id));
+
+export function isPromptCategory(value: unknown): value is PromptCategory {
+  return typeof value === "string" && CATEGORY_IDS.has(value);
+}
+
+// ── Prompt model ─────────────────────────────────────────────────────────────
+
 export type UserPrompt = {
   id: string;
   title: string;
   description: string;
   content: string;
+  category: PromptCategory;
   createdAt: number;
 };
 
@@ -22,16 +46,33 @@ function notify() {
   });
 }
 
-function isValid(p: unknown): p is UserPrompt {
-  if (!p || typeof p !== "object") return false;
-  const o = p as Record<string, unknown>;
-  return (
-    typeof o.id === "string" &&
-    typeof o.title === "string" &&
-    typeof o.description === "string" &&
-    typeof o.content === "string" &&
-    typeof o.createdAt === "number"
-  );
+/**
+ * Read a single raw localStorage entry and produce a fully-formed UserPrompt,
+ * or return null if the entry is missing required fields. Legacy entries
+ * persisted before the category field existed are normalized here: a missing
+ * or unknown category falls back to DEFAULT_CATEGORY ("general") so existing
+ * users keep their saved prompts when they upgrade.
+ */
+function normalize(raw: unknown): UserPrompt | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  if (
+    typeof o.id !== "string" ||
+    typeof o.title !== "string" ||
+    typeof o.description !== "string" ||
+    typeof o.content !== "string" ||
+    typeof o.createdAt !== "number"
+  ) {
+    return null;
+  }
+  return {
+    id: o.id,
+    title: o.title,
+    description: o.description,
+    content: o.content,
+    createdAt: o.createdAt,
+    category: isPromptCategory(o.category) ? o.category : DEFAULT_CATEGORY,
+  };
 }
 
 function readAll(): UserPrompt[] {
@@ -41,7 +82,12 @@ function readAll(): UserPrompt[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter(isValid);
+    const out: UserPrompt[] = [];
+    for (const item of parsed) {
+      const n = normalize(item);
+      if (n) out.push(n);
+    }
+    return out;
   } catch {
     return [];
   }
@@ -68,12 +114,14 @@ export function addUserPrompt(input: {
   title: string;
   description: string;
   content: string;
+  category?: PromptCategory;
 }): UserPrompt {
   const prompt: UserPrompt = {
     id: makeId(),
     title: input.title,
     description: input.description,
     content: input.content,
+    category: input.category ?? DEFAULT_CATEGORY,
     createdAt: Date.now(),
   };
   // Newest first.
@@ -88,7 +136,9 @@ export function addUserPrompt(input: {
  */
 export function updateUserPrompt(
   id: string,
-  patch: Partial<Pick<UserPrompt, "title" | "description" | "content">>,
+  patch: Partial<
+    Pick<UserPrompt, "title" | "description" | "content" | "category">
+  >,
 ): UserPrompt | null {
   const all = readAll();
   const idx = all.findIndex((p) => p.id === id);
@@ -100,6 +150,7 @@ export function updateUserPrompt(
     description:
       patch.description !== undefined ? patch.description : current.description,
     content: patch.content !== undefined ? patch.content : current.content,
+    category: patch.category !== undefined ? patch.category : current.category,
   };
   const next = [...all];
   next[idx] = updated;

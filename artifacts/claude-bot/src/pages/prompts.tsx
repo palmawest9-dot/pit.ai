@@ -8,6 +8,7 @@ import {
   Bookmark,
   Trash2,
   Pencil,
+  Tag,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { PromptCard } from "@/components/code-block";
@@ -15,6 +16,9 @@ import { SaveAsPromptDialog } from "@/components/save-as-prompt-dialog";
 import {
   removeUserPrompt,
   useUserPrompts,
+  PROMPT_CATEGORIES,
+  DEFAULT_CATEGORY,
+  type PromptCategory,
   type UserPrompt,
 } from "@/lib/user-prompts";
 
@@ -23,12 +27,63 @@ type Prompt = {
   title: string;
   description: string;
   content: string;
+  category: PromptCategory;
   isUser?: boolean;
 };
+
+// "all" is the sentinel for the unfiltered view; everything else is a real
+// PromptCategory id.
+type CategoryFilter = "all" | PromptCategory;
+
+// Per-category visual treatment for the badge + filter swatches. Kept here
+// in the UI layer (not in user-prompts.ts) so colors can evolve without
+// touching the storage module.
+const CATEGORY_STYLES: Record<
+  PromptCategory,
+  { fg: string; bg: string; border: string }
+> = {
+  general: {
+    fg: "text-slate-200",
+    bg: "rgba(148,163,184,0.12)",
+    border: "rgba(148,163,184,0.3)",
+  },
+  coding: {
+    fg: "text-emerald-200",
+    bg: "rgba(52,211,153,0.12)",
+    border: "rgba(52,211,153,0.3)",
+  },
+  writing: {
+    fg: "text-sky-200",
+    bg: "rgba(56,189,248,0.12)",
+    border: "rgba(56,189,248,0.3)",
+  },
+  marketing: {
+    fg: "text-amber-200",
+    bg: "rgba(251,191,36,0.12)",
+    border: "rgba(251,191,36,0.3)",
+  },
+  research: {
+    fg: "text-violet-200",
+    bg: "rgba(167,139,250,0.12)",
+    border: "rgba(167,139,250,0.3)",
+  },
+  analysis: {
+    fg: "text-cyan-200",
+    bg: "rgba(34,211,238,0.12)",
+    border: "rgba(34,211,238,0.3)",
+  },
+};
+
+function categoryLabel(id: PromptCategory): string {
+  return (
+    PROMPT_CATEGORIES.find((c) => c.id === id)?.label ?? "General"
+  );
+}
 
 const MOCK_PROMPTS: Prompt[] = [
   {
     id: "code-review",
+    category: "coding",
     title: "Senior code review",
     description:
       "Architecture-grade review of your diff with severity levels and concrete suggestions.",
@@ -45,6 +100,7 @@ Then end with an overall verdict: APPROVE / REQUEST CHANGES / BLOCK.`,
   },
   {
     id: "bug-hunt",
+    category: "coding",
     title: "Bug hunt",
     description:
       "Read a stack trace and codebase context, then propose the most likely root cause.",
@@ -57,6 +113,7 @@ Given the stack trace below and the relevant source files, identify:
   },
   {
     id: "refactor",
+    category: "coding",
     title: "Refactor for clarity",
     description:
       "Tighten naming, reduce nesting, and split functions while preserving behavior.",
@@ -72,6 +129,7 @@ list explaining what you changed and why.`,
   },
   {
     id: "explain-code",
+    category: "coding",
     title: "Explain this code",
     description:
       "Walk through unfamiliar code line-by-line, highlighting non-obvious behavior.",
@@ -85,6 +143,7 @@ seen this codebase. Structure your explanation as:
   },
   {
     id: "sql-query-builder",
+    category: "analysis",
     title: "Write a SQL query",
     description:
       "Translate a natural-language analytics question into a portable SQL query.",
@@ -98,6 +157,7 @@ question below, return:
   },
   {
     id: "shell-one-liner",
+    category: "coding",
     title: "Shell one-liner",
     description:
       "Compose a portable bash one-liner for ad-hoc data wrangling tasks.",
@@ -114,6 +174,7 @@ After the one-liner, include a 2-line comment explaining what each pipe stage do
 export default function PromptsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
   const userPrompts = useUserPrompts();
 
   // Edit dialog state. Lifted to the page level so it survives switching
@@ -132,10 +193,22 @@ export default function PromptsPage() {
       title: p.title,
       description: p.description,
       content: p.content,
+      category: p.category,
       isUser: true,
     }));
     return [...mine, ...MOCK_PROMPTS];
   }, [userPrompts]);
+
+  // Counts per category across the *full* set, used to label the filter
+  // dropdown options. Computed once per allPrompts change, not per render.
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: allPrompts.length };
+    for (const c of PROMPT_CATEGORIES) counts[c.id] = 0;
+    for (const p of allPrompts) {
+      counts[p.category] = (counts[p.category] ?? 0) + 1;
+    }
+    return counts;
+  }, [allPrompts]);
 
   const selected =
     selectedId !== null
@@ -152,13 +225,21 @@ export default function PromptsPage() {
   };
 
   const q = query.trim().toLowerCase();
-  const visible = q
-    ? allPrompts.filter(
-        (p) =>
-          p.title.toLowerCase().includes(q) ||
-          p.description.toLowerCase().includes(q),
-      )
-    : allPrompts;
+  const visible = useMemo(
+    () =>
+      allPrompts.filter((p) => {
+        if (categoryFilter !== "all" && p.category !== categoryFilter)
+          return false;
+        if (
+          q &&
+          !p.title.toLowerCase().includes(q) &&
+          !p.description.toLowerCase().includes(q)
+        )
+          return false;
+        return true;
+      }),
+    [allPrompts, q, categoryFilter],
+  );
 
   // Decide which view to render. If the user navigates to a user-prompt that
   // then gets deleted, fall back cleanly to the list.
@@ -169,6 +250,9 @@ export default function PromptsPage() {
         prompts={visible}
         query={query}
         onQueryChange={setQuery}
+        categoryFilter={categoryFilter}
+        onCategoryFilterChange={setCategoryFilter}
+        categoryCounts={categoryCounts}
         onOpen={setSelectedId}
       />
     );
@@ -186,6 +270,9 @@ export default function PromptsPage() {
         prompts={visible}
         query={query}
         onQueryChange={setQuery}
+        categoryFilter={categoryFilter}
+        onCategoryFilterChange={setCategoryFilter}
+        categoryCounts={categoryCounts}
         onOpen={setSelectedId}
       />
     );
@@ -207,17 +294,45 @@ export default function PromptsPage() {
   );
 }
 
+// ── Reusable category badge ─────────────────────────────────────────────────
+
+function CategoryBadge({
+  category,
+  testId,
+}: {
+  category: PromptCategory;
+  testId?: string;
+}) {
+  const style = CATEGORY_STYLES[category] ?? CATEGORY_STYLES[DEFAULT_CATEGORY];
+  return (
+    <span
+      className={`inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded ${style.fg}`}
+      style={{ background: style.bg, border: `1px solid ${style.border}` }}
+      data-testid={testId ?? `badge-category-${category}`}
+    >
+      <Tag className="w-2.5 h-2.5" aria-hidden="true" />
+      {categoryLabel(category)}
+    </span>
+  );
+}
+
 // ── List view ────────────────────────────────────────────────────────────────
 
 function PromptList({
   prompts,
   query,
   onQueryChange,
+  categoryFilter,
+  onCategoryFilterChange,
+  categoryCounts,
   onOpen,
 }: {
   prompts: Prompt[];
   query: string;
   onQueryChange: (q: string) => void;
+  categoryFilter: CategoryFilter;
+  onCategoryFilterChange: (next: CategoryFilter) => void;
+  categoryCounts: Record<string, number>;
   onOpen: (id: string) => void;
 }) {
   return (
@@ -238,36 +353,88 @@ function PromptList({
         </p>
       </header>
 
-      <div className="relative max-w-md">
-        <Search
-          className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30"
-          aria-hidden="true"
-        />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => onQueryChange(e.target.value)}
-          placeholder="Search prompts…"
-          aria-label="Search prompts"
-          className="w-full pl-9 pr-3 py-2 rounded-xl text-sm text-white/90 placeholder-white/30 outline-none transition-colors"
-          style={{
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.08)",
-            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
-          }}
-          onFocus={(e) => {
-            e.currentTarget.style.borderColor = "rgba(236,72,153,0.45)";
-          }}
-          onBlur={(e) => {
-            e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)";
-          }}
-          data-testid="input-prompt-search"
-        />
+      <div className="flex items-center gap-2 flex-wrap">
+        <div className="relative flex-1 min-w-[12rem] max-w-md">
+          <Search
+            className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => onQueryChange(e.target.value)}
+            placeholder="Search prompts…"
+            aria-label="Search prompts"
+            className="w-full pl-9 pr-3 py-2 rounded-xl text-sm text-white/90 placeholder-white/30 outline-none transition-colors"
+            style={{
+              background: "rgba(255,255,255,0.04)",
+              border: "1px solid rgba(255,255,255,0.08)",
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+            }}
+            onFocus={(e) => {
+              e.currentTarget.style.borderColor = "rgba(236,72,153,0.45)";
+            }}
+            onBlur={(e) => {
+              e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)";
+            }}
+            data-testid="input-prompt-search"
+          />
+        </div>
+
+        <div className="relative">
+          <Tag
+            className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/40 pointer-events-none"
+            aria-hidden="true"
+          />
+          <select
+            value={categoryFilter}
+            onChange={(e) =>
+              onCategoryFilterChange(e.target.value as CategoryFilter)
+            }
+            aria-label="Filter prompts by category"
+            className="pl-8 pr-3 py-2 rounded-xl text-sm text-white/90 outline-none transition-colors cursor-pointer"
+            style={{
+              background: "rgba(255,255,255,0.04)",
+              border: "1px solid rgba(255,255,255,0.08)",
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+            }}
+            data-testid="select-prompt-category-filter"
+          >
+            <option
+              value="all"
+              className="bg-[hsl(240_15%_10%)] text-white"
+            >
+              All categories ({categoryCounts.all ?? 0})
+            </option>
+            {PROMPT_CATEGORIES.map((c) => (
+              <option
+                key={c.id}
+                value={c.id}
+                className="bg-[hsl(240_15%_10%)] text-white"
+              >
+                {c.label} ({categoryCounts[c.id] ?? 0})
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {prompts.length === 0 ? (
-        <p className="text-sm text-white/40 italic py-12 text-center">
-          No prompts match “{query}”.
+        <p
+          className="text-sm text-white/40 italic py-12 text-center"
+          data-testid="text-prompts-empty"
+        >
+          {query
+            ? `No prompts match “${query}”${
+                categoryFilter !== "all"
+                  ? ` in ${categoryLabel(categoryFilter as PromptCategory)}`
+                  : ""
+              }.`
+            : categoryFilter !== "all"
+              ? `No prompts in ${categoryLabel(
+                  categoryFilter as PromptCategory,
+                )} yet.`
+              : "No prompts yet."}
         </p>
       ) : (
         <ul
@@ -306,11 +473,15 @@ function PromptListItem({
         boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
       }}
     >
-      <div className="flex items-center gap-2 text-pink-300">
+      <div className="flex items-center gap-2 flex-wrap text-pink-300">
         <FileText className="w-3.5 h-3.5" aria-hidden="true" />
         <span className="text-[11px] font-semibold uppercase tracking-wide text-pink-300/80">
           Prompt
         </span>
+        <CategoryBadge
+          category={prompt.category}
+          testId={`badge-category-card-${prompt.id}`}
+        />
         {prompt.isUser && (
           <span
             className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-violet-300/90 px-1.5 py-0.5 rounded"
@@ -369,11 +540,15 @@ function PromptDetail({
       </button>
 
       <header className="flex flex-col gap-2">
-        <div className="flex items-center gap-2 text-pink-300/80">
+        <div className="flex items-center gap-2 flex-wrap text-pink-300/80">
           <FileText className="w-4 h-4" />
           <span className="text-xs font-semibold uppercase tracking-wide">
             Prompt
           </span>
+          <CategoryBadge
+            category={prompt.category}
+            testId={`badge-category-detail-${prompt.id}`}
+          />
         </div>
         <h1 className="text-2xl sm:text-3xl font-bold text-white">
           {prompt.title}

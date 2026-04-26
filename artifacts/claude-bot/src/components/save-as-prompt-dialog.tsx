@@ -12,6 +12,9 @@ import {
   addUserPrompt,
   updateUserPrompt,
   useUserPrompts,
+  PROMPT_CATEGORIES,
+  DEFAULT_CATEGORY,
+  type PromptCategory,
   type UserPrompt,
 } from "@/lib/user-prompts";
 
@@ -42,6 +45,7 @@ export function SaveAsPromptDialog({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [content, setContent] = useState(initialContent);
+  const [category, setCategory] = useState<PromptCategory>(DEFAULT_CATEGORY);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -58,10 +62,12 @@ export function SaveAsPromptDialog({
       setTitle(editingPrompt.title);
       setDescription(editingPrompt.description);
       setContent(editingPrompt.content);
+      setCategory(editingPrompt.category);
     } else {
       setTitle("");
       setDescription("");
       setContent(initialContent);
+      setCategory(DEFAULT_CATEGORY);
     }
     setError(null);
     setSaving(false);
@@ -98,6 +104,7 @@ export function SaveAsPromptDialog({
           title: titleTrimmed,
           description: description.trim(),
           content, // preserve user's exact whitespace
+          category,
         });
         if (!updated) {
           setSaving(false);
@@ -111,6 +118,7 @@ export function SaveAsPromptDialog({
           title: titleTrimmed,
           description: description.trim(),
           content,
+          category,
         });
       }
       onSaved?.();
@@ -172,26 +180,55 @@ export function SaveAsPromptDialog({
             />
           </div>
 
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="save-prompt-description"
-              className="text-[11px] font-semibold uppercase tracking-wide text-white/60"
-            >
-              Description{" "}
-              <span className="text-white/35 normal-case font-normal">
-                — optional
-              </span>
-            </label>
-            <input
-              id="save-prompt-description"
-              type="text"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="What this prompt is for"
-              className="px-3 py-2 rounded-lg text-sm text-white placeholder-white/30 outline-none transition-colors focus:border-pink-400/50"
-              style={fieldStyle}
-              data-testid="input-prompt-description"
-            />
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="save-prompt-description"
+                className="text-[11px] font-semibold uppercase tracking-wide text-white/60"
+              >
+                Description{" "}
+                <span className="text-white/35 normal-case font-normal">
+                  — optional
+                </span>
+              </label>
+              <input
+                id="save-prompt-description"
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="What this prompt is for"
+                className="px-3 py-2 rounded-lg text-sm text-white placeholder-white/30 outline-none transition-colors focus:border-pink-400/50"
+                style={fieldStyle}
+                data-testid="input-prompt-description"
+              />
+            </div>
+
+            <div className="flex flex-col gap-1.5 sm:min-w-[10rem]">
+              <label
+                htmlFor="save-prompt-category"
+                className="text-[11px] font-semibold uppercase tracking-wide text-white/60"
+              >
+                Category
+              </label>
+              <select
+                id="save-prompt-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as PromptCategory)}
+                className="px-3 py-2 rounded-lg text-sm text-white outline-none transition-colors focus:border-pink-400/50 cursor-pointer"
+                style={fieldStyle}
+                data-testid="select-prompt-category"
+              >
+                {PROMPT_CATEGORIES.map((c) => (
+                  <option
+                    key={c.id}
+                    value={c.id}
+                    className="bg-[hsl(240_15%_10%)] text-white"
+                  >
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="flex flex-col gap-1.5">
