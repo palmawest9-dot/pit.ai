@@ -1,6 +1,7 @@
 import type { Request } from "express";
 import { db, auditLogs } from "@workspace/db";
 import { logger } from "./logger";
+import { getClientIp } from "./client-ip";
 
 interface AuditParams {
   adminUserId: number | null;
@@ -11,12 +12,10 @@ interface AuditParams {
   req?: Request;
 }
 
-function getClientIp(req?: Request): string | null {
+function ipFromReq(req?: Request): string | null {
   if (!req) return null;
-  const fwd = req.headers["x-forwarded-for"];
-  if (typeof fwd === "string") return fwd.split(",")[0].trim();
-  if (Array.isArray(fwd)) return fwd[0];
-  return req.ip ?? req.socket?.remoteAddress ?? null;
+  const ip = getClientIp(req);
+  return ip === "unknown" ? null : ip;
 }
 
 export async function logAudit(params: AuditParams): Promise<void> {
@@ -27,7 +26,7 @@ export async function logAudit(params: AuditParams): Promise<void> {
       entityType: params.entityType,
       entityId: params.entityId != null ? String(params.entityId) : null,
       metadataJson: JSON.stringify(params.metadata ?? {}),
-      ipAddress: getClientIp(params.req),
+      ipAddress: ipFromReq(params.req),
       userAgent: params.req?.headers["user-agent"] ?? null,
     });
   } catch (err) {

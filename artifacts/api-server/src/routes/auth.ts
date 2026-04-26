@@ -1,4 +1,4 @@
-import { Router, type IRouter, type Request } from "express";
+import { Router, type IRouter } from "express";
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod/v4";
 import { InlineKeyboard } from "grammy";
@@ -12,6 +12,7 @@ import {
   sessionCookieOptions,
   SESSION_COOKIE,
 } from "../lib/auth";
+import { getClientIp } from "../lib/client-ip";
 import { notifyOwner } from "../lib/telegram-notifier";
 import { sendEmail, signupReceivedEmail } from "../lib/email";
 import { isOwnerEmail } from "../middlewares/require-auth";
@@ -35,13 +36,6 @@ const CLEANUP_INTERVAL_MS = 60 * 1000;
 let lastCleanupAt = 0;
 
 type AttemptKind = "signup_ip" | "login_ip" | "login_email";
-
-function getClientIp(req: Request): string {
-  const fwd = req.headers["x-forwarded-for"];
-  if (typeof fwd === "string") return fwd.split(",")[0].trim();
-  if (Array.isArray(fwd)) return fwd[0];
-  return req.ip ?? req.socket.remoteAddress ?? "unknown";
-}
 
 async function pruneOldAttempts(): Promise<void> {
   const now = Date.now();

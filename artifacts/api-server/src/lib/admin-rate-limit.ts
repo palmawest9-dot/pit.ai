@@ -1,4 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
+import { getClientIp } from "./client-ip";
 
 interface RateEntry {
   count: number;
@@ -14,13 +15,6 @@ setInterval(() => {
     if (entry.resetAt < now) store.delete(key);
   }
 }, 5 * 60 * 1000).unref();
-
-function getClientIp(req: Request): string {
-  const fwd = req.headers["x-forwarded-for"];
-  if (typeof fwd === "string") return fwd.split(",")[0].trim();
-  if (Array.isArray(fwd)) return fwd[0];
-  return req.ip ?? req.socket?.remoteAddress ?? "unknown";
-}
 
 /**
  * Simple in-memory rate limiter for admin mutation routes.

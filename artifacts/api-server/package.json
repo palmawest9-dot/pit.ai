@@ -27,6 +27,7 @@
     "express": "^5",
     "google-tts-api": "^2.0.2",
     "grammy": "^1.42.0",
+    "helmet": "^8.1.0",
     "multer": "^2.1.1",
     "openai": "^6.34.0",
     "pdf-parse": "^1.1.1",

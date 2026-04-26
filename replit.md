@@ -179,6 +179,33 @@ The admin dashboard at `/admin2/*` in `artifacts/claude-bot` is a separate React
 
 ---
 
+## Production hardening
+
+The following pre-launch hardening lives in `artifacts/api-server/src/app.ts` + `lib/auth.ts` + `lib/client-ip.ts`. Touch carefully — every item is load-bearing for at least one common attack class.
+
+**Trust proxy**: `app.set("trust proxy", 1)` runs before any IP-using middleware. This makes `req.ip` reflect the right-most untrusted hop in `X-Forwarded-For` (i.e. the real client behind one proxy — Replit's edge in dev, the deployment proxy in prod). All app code reads `req.ip` via `lib/client-ip.ts#getClientIp` and never touches `x-forwarded-for` directly. Removing the central helper or directly reading the header would re-open IP spoofing for the rate-limit / audit code paths.
+
+**CORS allowlist**: replaces the old `cors({ credentials: true })` (which reflected ANY Origin and allowed credentials — textbook CSRF-equivalent footgun). New rules:
+- Requests with no `Origin` header (curl, server-to-server, same-origin top-level navigation): allowed.
+- `Origin` in `ALLOWED_ORIGINS` env (comma-separated): allowed with credentials.
+- In dev (`NODE_ENV !== "production"`): also allow localhost / 127.0.0.1 on any port and `*.replit.dev` / `*.repl.co` / `*.replit.app`. Production deploys MUST list their canonical origin in `ALLOWED_ORIGINS`.
+- Anything else: denied via `cb(null, false)` — the cors package omits `Access-Control-Allow-Origin` so the browser blocks the response. We deliberately do NOT throw an `Error` (would bubble as a 500 and leak our policy to non-browser callers).
+
+**Helmet**: `helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false })`. Defaults turned off:
+- `contentSecurityPolicy` — the SPA inlines hashed scripts/styles via Vite; adding a CSP without auditing every script/style source would white-screen production. Tracked as a follow-up.
+- `crossOriginEmbedderPolicy` — `require-corp` breaks third-party assets (avatar URLs, embedded media) and Vite's HMR client.
+
+The remaining helmet defaults are kept and verified live: HSTS (1y, includeSubDomains), `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: no-referrer`, `X-XSS-Protection: 0` (legacy XSS auditor explicitly off — modern browsers ignore it and old ones had bypasses), COOP/CORP `same-origin`.
+
+**Hashed session tokens**: cookie value is 32 bytes of randomness (base64url). Only its SHA-256 (also base64url) lives in the DB column `sessions.token_hash`. SHA-256 is correct here (NOT bcrypt) because the input has 256 bits of entropy — pre-image resistance is the only protection that matters; the brute-force/rainbow-table threat bcrypt defends against is irrelevant for high-entropy inputs. Same approach as GitHub PATs and Stripe API keys. A DB read leak (backup theft, SQL injection) can no longer be replayed as valid cookies.
+
+Migration / backward compatibility:
+- `sessions.token` is now nullable; new column `sessions.token_hash` is unique-indexed.
+- `getSessionByToken(plain)` matches `token_hash = sha256(plain) OR token = plain` so sessions issued before the migration keep working (no forced logout).
+- `createSession` writes `tokenHash` only and leaves `token = NULL`.
+- After 30 days (`SESSION_DAYS` in `lib/auth.ts`) all legacy plaintext sessions will have expired; the `token` column can then be dropped in a follow-up.
+- Rollback: revert `lib/auth.ts` (no schema rollback needed — the nullable `token` column is harmless to keep).
+
 ## DB Schema
 
 Key tables in `lib/db/src/schema/index.ts`:
