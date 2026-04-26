@@ -9,6 +9,7 @@ import Home from "@/pages/home";
 import AdminPage from "@/pages/admin";
 import StatsPage from "@/pages/stats";
 import PromptsPage from "@/pages/prompts";
+import PublicPromptPage from "@/pages/public-prompt";
 import MessagesPage from "@/pages/messages";
 import DashboardPage from "@/pages/dashboard";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
@@ -66,6 +67,18 @@ function Router() {
       <Route path="/c/:id" component={Home} />
       <Route path="/admin" component={AdminPage} />
       <Route path="/stats" component={StatsPage} />
+      {/*
+        Public read-only share link. Must be declared BEFORE the catch-all
+        `/prompts` so the more specific path wins. Wouter's <Switch> uses
+        the first match — bare `/prompts` matches exactly and wouldn't
+        absorb `/prompts/:id/public`, but the explicit ordering documents
+        the intent.
+      */}
+      <Route path="/prompts/:id/public">
+        {(p: { id?: string }) => (
+          <PublicPromptPage id={p.id ?? ""} />
+        )}
+      </Route>
       <Route path="/prompts" component={PromptsPage} />
       <Route path="/messages" component={MessagesPage} />
       <Route path="/dashboard" component={DashboardPage} />

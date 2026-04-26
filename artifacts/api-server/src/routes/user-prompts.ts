@@ -42,6 +42,7 @@ const UpdatePromptBody = z
     content: z.string().min(1).max(CONTENT_MAX).optional(),
     category: CategoryEnum.optional(),
     isFavorite: z.boolean().optional(),
+    isPublic: z.boolean().optional(),
   })
   .refine((v) => Object.keys(v).length > 0, {
     message: "At least one field must be provided",
@@ -67,6 +68,7 @@ function serialize(row: UserPromptRow) {
     // ISO so the client can `Date.parse()` it back without timezone issues.
     lastUsedAt: row.lastUsedAt ? row.lastUsedAt.toISOString() : null,
     isFavorite: row.isFavorite,
+    isPublic: row.isPublic,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

@@ -8,6 +8,7 @@ import anthropicRouter from "./anthropic/index";
 import memoryRouter from "./memory";
 import memoryPublicRouter from "./memory-public";
 import userPromptsRouter from "./user-prompts";
+import userPromptsPublicRouter from "./user-prompts-public";
 import claudeProxyRouter from "./claude-proxy";
 import messagesRouter from "./messages";
 import botRouter from "./bot";
@@ -20,6 +21,9 @@ router.use(healthRouter);
 router.use(authRouter);
 router.use(claudeProxyRouter);
 router.use(memoryPublicRouter);
+// Public read-only access to prompts that owners have flipped to is_public.
+// MUST sit above the requireAuth wall below; do not move it.
+router.use(userPromptsPublicRouter);
 
 // Authenticated
 router.use(linkRouter);

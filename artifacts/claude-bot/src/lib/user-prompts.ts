@@ -45,7 +45,26 @@ export type UserPrompt = {
   lastUsedAt: number | null;
   /** True when the user has pinned this prompt to the top of the library. */
   isFavorite: boolean;
+  /**
+   * True when the owner has shared this prompt via a public link
+   * (`/prompts/:id/public`). Defaults to false.
+   */
+  isPublic: boolean;
   createdAt: number;
+};
+
+/**
+ * Trimmed prompt shape returned by the public read endpoint
+ * (GET /api/prompts/public/:id). Intentionally omits owner id, usage stats,
+ * favorite/public flags, and timestamps — anonymous viewers don't need them
+ * and we don't want to leak more than necessary.
+ */
+export type PublicPrompt = {
+  id: string;
+  title: string;
+  description: string;
+  content: string;
+  category: PromptCategory;
 };
 
 // ── API wire types ───────────────────────────────────────────────────────────
@@ -59,6 +78,7 @@ type ApiPrompt = {
   usageCount: number;
   lastUsedAt: string | null;
   isFavorite: boolean;
+  isPublic: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -75,6 +95,7 @@ function fromApi(row: ApiPrompt): UserPrompt {
     usageCount: typeof row.usageCount === "number" ? row.usageCount : 0,
     lastUsedAt: row.lastUsedAt ? Date.parse(row.lastUsedAt) : null,
     isFavorite: typeof row.isFavorite === "boolean" ? row.isFavorite : false,
+    isPublic: typeof row.isPublic === "boolean" ? row.isPublic : false,
     createdAt: Date.parse(row.createdAt),
   };
 }
@@ -125,7 +146,12 @@ async function apiPatch(
   patch: Partial<
     Pick<
       UserPrompt,
-      "title" | "description" | "content" | "category" | "isFavorite"
+      | "title"
+      | "description"
+      | "content"
+      | "category"
+      | "isFavorite"
+      | "isPublic"
     >
   >,
 ): Promise<UserPrompt | null> {
@@ -344,7 +370,12 @@ export async function updateUserPrompt(
   patch: Partial<
     Pick<
       UserPrompt,
-      "title" | "description" | "content" | "category" | "isFavorite"
+      | "title"
+      | "description"
+      | "content"
+      | "category"
+      | "isFavorite"
+      | "isPublic"
     >
   >,
 ): Promise<UserPrompt | null> {
@@ -496,6 +527,103 @@ export async function setPromptFavorite(
   } finally {
     favoriteInFlight.delete(id);
   }
+}
+
+/**
+ * Same per-prompt in-flight guard as `favoriteInFlight`, but for the
+ * isPublic toggle. Same race avoidance, same scope.
+ */
+const publicInFlight = new Set<string>();
+
+/**
+ * Toggle the public-share state of a saved prompt.
+ *
+ * Same shape as `setPromptFavorite`: optimistic flip, server PATCH in the
+ * background, rollback on failure, drop-the-row on 404, per-id in-flight
+ * lock to prevent rapid-double-click cache/server divergence.
+ *
+ * Mock prompts (non-numeric ids) are no-ops — there's no DB row to share.
+ */
+export async function setPromptPublic(
+  id: string,
+  next: boolean,
+): Promise<void> {
+  if (!/^\d+$/.test(id)) return;
+  if (publicInFlight.has(id)) return;
+
+  const idx = cache.findIndex((p) => p.id === id);
+  if (idx === -1) return;
+  const previous = cache[idx].isPublic;
+  if (previous === next) return;
+
+  const optimistic = [...cache];
+  optimistic[idx] = { ...optimistic[idx], isPublic: next };
+  setCache(optimistic);
+
+  publicInFlight.add(id);
+  try {
+    const updated = await apiPatch(id, { isPublic: next });
+    if (!updated) {
+      if (cache.some((p) => p.id === id)) {
+        setCache(cache.filter((p) => p.id !== id));
+      }
+      return;
+    }
+    const i = cache.findIndex((p) => p.id === id);
+    if (i === -1) return;
+    const fresh = [...cache];
+    fresh[i] = updated;
+    setCache(fresh);
+  } catch {
+    const i = cache.findIndex((p) => p.id === id);
+    if (i === -1) return;
+    const rollback = [...cache];
+    rollback[i] = { ...rollback[i], isPublic: previous };
+    setCache(rollback);
+  } finally {
+    publicInFlight.delete(id);
+  }
+}
+
+/**
+ * Fetch a single public-shared prompt by id. Returns null on 404 (the
+ * prompt is private, the id is invalid, or it doesn't exist — server
+ * intentionally collapses all three cases). One-shot, not cached: viewers
+ * may not be authenticated, and there's no point keeping a per-page cache
+ * around a single read.
+ */
+export async function fetchPublicPrompt(
+  id: string,
+): Promise<PublicPrompt | null> {
+  // Reject obviously invalid ids client-side so we don't bother the server.
+  if (!/^\d+$/.test(id)) return null;
+  const res = await fetch(
+    `/api/prompts/public/${encodeURIComponent(id)}`,
+    { credentials: "same-origin" },
+  );
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(`Couldn't load the prompt (HTTP ${res.status})`);
+  }
+  const body = await readJson<{
+    prompt: {
+      id: number;
+      title: string;
+      description: string;
+      content: string;
+      category: string;
+    };
+  }>(res);
+  if (!body?.prompt) return null;
+  return {
+    id: String(body.prompt.id),
+    title: body.prompt.title,
+    description: body.prompt.description,
+    content: body.prompt.content,
+    category: isPromptCategory(body.prompt.category)
+      ? body.prompt.category
+      : DEFAULT_CATEGORY,
+  };
 }
 
 export async function removeUserPrompt(id: string): Promise<void> {

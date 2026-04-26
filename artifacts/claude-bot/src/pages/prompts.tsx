@@ -12,6 +12,10 @@ import {
   ArrowUpDown,
   Activity,
   Star,
+  Globe2,
+  Lock,
+  Copy,
+  Check,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { PromptCard } from "@/components/code-block";
@@ -20,6 +24,7 @@ import {
   recordPromptUsage,
   removeUserPrompt,
   setPromptFavorite,
+  setPromptPublic,
   useUserPrompts,
   PROMPT_CATEGORIES,
   DEFAULT_CATEGORY,
@@ -43,6 +48,11 @@ type Prompt = {
    * a flag on). Favorites bubble to the top of any sort mode.
    */
   isFavorite: boolean;
+  /**
+   * Shared via public link. Always false for mock prompts (no DB row, no
+   * meaningful URL — the curated set is "public" in a different sense).
+   */
+  isPublic: boolean;
   /** Epoch ms of when the prompt was first saved (used for default sort). */
   createdAt: number;
 };
@@ -126,13 +136,14 @@ function categoryLabel(id: PromptCategory): string {
   );
 }
 
-// Mock prompts are defined without usage-tracking or favorite fields, then
-// mapped to full Prompt records below. They never accrue usage stats (no DB
-// row to update), so usageCount=0 / lastUsedAt=null / isFavorite=false make
-// them sort to the bottom of usage- and favorite-based sorts.
+// Mock prompts are defined without usage-tracking, favorite, or public-share
+// fields, then mapped to full Prompt records below. They have no DB row, so
+// usageCount=0 / lastUsedAt=null / isFavorite=false / isPublic=false make
+// them sort to the bottom of usage- and favorite-based sorts and stay out
+// of the share UI.
 type MockPrompt = Omit<
   Prompt,
-  "usageCount" | "lastUsedAt" | "isFavorite" | "createdAt"
+  "usageCount" | "lastUsedAt" | "isFavorite" | "isPublic" | "createdAt"
 >;
 
 const MOCK_PROMPTS_RAW: MockPrompt[] = [
@@ -231,6 +242,7 @@ const MOCK_PROMPTS: Prompt[] = MOCK_PROMPTS_RAW.map((p) => ({
   usageCount: 0,
   lastUsedAt: null,
   isFavorite: false,
+  isPublic: false,
   createdAt: 0,
 }));
 
@@ -264,6 +276,7 @@ export default function PromptsPage() {
       usageCount: p.usageCount,
       lastUsedAt: p.lastUsedAt,
       isFavorite: p.isFavorite,
+      isPublic: p.isPublic,
       createdAt: p.createdAt,
     }));
     return [...mine, ...MOCK_PROMPTS];
@@ -886,6 +899,34 @@ function PromptDetail({
             {prompt.isFavorite ? "Favorited" : "Favorite"}
           </button>
         )}
+        {prompt.isUser && (
+          <button
+            type="button"
+            onClick={() => setPromptPublic(prompt.id, !prompt.isPublic)}
+            aria-pressed={prompt.isPublic}
+            data-testid="button-share-detail"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors"
+            style={
+              prompt.isPublic
+                ? {
+                    background: "rgba(56,189,248,0.14)",
+                    border: "1px solid rgba(56,189,248,0.45)",
+                    color: "rgb(125,211,252)",
+                  }
+                : {
+                    border: "1px solid rgba(255,255,255,0.12)",
+                    color: "rgba(255,255,255,0.75)",
+                  }
+            }
+          >
+            {prompt.isPublic ? (
+              <Globe2 className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            {prompt.isPublic ? "Shared" : "Share"}
+          </button>
+        )}
         {prompt.isUser && onEdit && (
           <button
             type="button"
@@ -934,12 +975,84 @@ function PromptDetail({
         </p>
       </div>
 
+      {prompt.isUser && prompt.isPublic && <ShareUrlRow id={prompt.id} />}
+
       <PromptCard
         code={prompt.content}
         title={prompt.title}
         maxHeight={520}
       />
     </PageShell>
+  );
+}
+
+// ── Share URL row ────────────────────────────────────────────────────────────
+
+/**
+ * Inline panel under the action row that surfaces the shareable URL when a
+ * prompt is public, with a one-click Copy button. Only rendered for the
+ * owner (gated by `prompt.isUser` at the call site).
+ *
+ * The URL is built off `document.baseURI` so it respects this artifact's
+ * BASE_URL (the workspace mounts artifacts at unique path prefixes). That
+ * gives an absolute URL with the correct origin + base path, no manual
+ * `window.location.origin` concatenation.
+ */
+function ShareUrlRow({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  const url = new URL(`prompts/${id}/public`, document.baseURI).toString();
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard can fail on insecure origins or older browsers. Surface
+      // a minimal alert so the user knows; they can still long-press the
+      // input to copy by hand.
+      window.alert("Couldn't copy automatically. Select the link and copy.");
+    }
+  };
+
+  return (
+    <div
+      className="flex items-center gap-2 rounded-xl px-3 py-2"
+      style={{
+        background: "rgba(56,189,248,0.06)",
+        border: "1px solid rgba(56,189,248,0.20)",
+      }}
+      data-testid="share-url-row"
+    >
+      <Globe2
+        className="w-3.5 h-3.5 text-sky-300 shrink-0"
+        aria-hidden="true"
+      />
+      <input
+        type="text"
+        readOnly
+        value={url}
+        onFocus={(e) => e.currentTarget.select()}
+        aria-label="Public share link"
+        data-testid="input-share-url"
+        className="flex-1 min-w-0 bg-transparent text-xs text-sky-100/90 outline-none"
+      />
+      <button
+        type="button"
+        onClick={handleCopy}
+        data-testid="button-copy-share-url"
+        aria-label={copied ? "Link copied" : "Copy share link"}
+        title={copied ? "Copied" : "Copy link"}
+        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-sky-200 hover:text-white hover:bg-sky-400/10 transition-colors"
+      >
+        {copied ? (
+          <Check className="w-3 h-3" aria-hidden="true" />
+        ) : (
+          <Copy className="w-3 h-3" aria-hidden="true" />
+        )}
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
   );
 }
 

@@ -36,6 +36,12 @@ export const userPrompts = pgTable(
     // User-pinned prompts. Toggled via PATCH /api/prompts/:id with { isFavorite }.
     // Existing rows backfill to false via the column default.
     isFavorite: boolean("is_favorite").notNull().default(false),
+    // Public sharing flag. When true, the prompt is readable (read-only) by
+    // anyone via GET /api/prompts/public/:id — no auth required. Toggled via
+    // PATCH /api/prompts/:id with { isPublic } by the owner. Existing rows
+    // backfill to false via the column default, so nothing becomes public
+    // accidentally on rollout.
+    isPublic: boolean("is_public").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
