@@ -27,6 +27,11 @@ export const userPrompts = pgTable(
     description: text("description").notNull().default(""),
     content: text("content").notNull(),
     category: text("category").notNull().default("general"),
+    // Usage tracking — incremented atomically by POST /api/prompts/:id/use
+    // when the user clicks "Send to Chat" on a saved prompt. `lastUsedAt`
+    // is nullable so "never used" is distinguishable from "used long ago".
+    usageCount: integer("usage_count").notNull().default(0),
+    lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),

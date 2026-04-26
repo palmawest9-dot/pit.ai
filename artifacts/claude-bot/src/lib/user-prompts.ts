@@ -39,6 +39,10 @@ export type UserPrompt = {
   description: string;
   content: string;
   category: PromptCategory;
+  /** Total number of times the user clicked "Send to Chat" on this prompt. */
+  usageCount: number;
+  /** Epoch ms of the most recent use, or `null` if never used. */
+  lastUsedAt: number | null;
   createdAt: number;
 };
 
@@ -50,6 +54,8 @@ type ApiPrompt = {
   description: string;
   content: string;
   category: string;
+  usageCount: number;
+  lastUsedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -61,6 +67,10 @@ function fromApi(row: ApiPrompt): UserPrompt {
     description: row.description,
     content: row.content,
     category: isPromptCategory(row.category) ? row.category : DEFAULT_CATEGORY,
+    // Older API responses (pre-usage-tracking) won't have these fields. Fall
+    // back to safe defaults so the client doesn't crash on stale caches.
+    usageCount: typeof row.usageCount === "number" ? row.usageCount : 0,
+    lastUsedAt: row.lastUsedAt ? Date.parse(row.lastUsedAt) : null,
     createdAt: Date.parse(row.createdAt),
   };
 }
@@ -346,6 +356,58 @@ export async function updateUserPrompt(
     setCache(next);
   }
   return updated;
+}
+
+/**
+ * Record one usage of a saved prompt. Fire-and-forget: the call is dispatched
+ * and the cache is updated optimistically so the UI reflects the new count
+ * immediately, without blocking the caller's flow (typically navigation to
+ * the chat page). Network failures are swallowed silently — the worst-case
+ * outcome is a stale count that the next refresh will correct.
+ *
+ * Mock prompts (string ids that aren't numeric) are skipped: there's no
+ * server row to increment.
+ */
+export function recordPromptUsage(id: string): void {
+  // Mock prompts use non-numeric ids ("code-review" etc.) and have no DB row.
+  if (!/^\d+$/.test(id)) return;
+
+  // Optimistic cache update so the list/detail UI reflects the new count
+  // and "last used" timestamp on the next render — no need to await.
+  const idx = cache.findIndex((p) => p.id === id);
+  if (idx !== -1) {
+    const next = [...cache];
+    next[idx] = {
+      ...next[idx],
+      usageCount: next[idx].usageCount + 1,
+      lastUsedAt: Date.now(),
+    };
+    setCache(next);
+  }
+
+  // Fire the request in the background. We don't await so the caller can
+  // navigate immediately. Authoritative server values overwrite the optimistic
+  // ones on success; failures are swallowed per spec.
+  void (async () => {
+    try {
+      const res = await fetch(
+        `/api/prompts/${encodeURIComponent(id)}/use`,
+        { method: "POST", credentials: "same-origin" },
+      );
+      if (!res.ok) return;
+      const body = await readJson<{ prompt: ApiPrompt }>(res);
+      if (!body?.prompt) return;
+      const fresh = fromApi(body.prompt);
+      const i = cache.findIndex((p) => p.id === fresh.id);
+      if (i === -1) return;
+      const next = [...cache];
+      next[i] = fresh;
+      setCache(next);
+    } catch {
+      // Silent failure: spec is "do not block UX". The optimistic update
+      // remains; a future refresh will reconcile if it was wrong.
+    }
+  })();
 }
 
 export async function removeUserPrompt(id: string): Promise<void> {

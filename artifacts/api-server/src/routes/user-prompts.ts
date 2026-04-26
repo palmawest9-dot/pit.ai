@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db, userPrompts, type UserPromptRow } from "@workspace/db";
 
 const router: IRouter = Router();
@@ -61,6 +61,10 @@ function serialize(row: UserPromptRow) {
     description: row.description,
     content: row.content,
     category: row.category,
+    usageCount: row.usageCount,
+    // Nullable: `null` means the prompt has never been used. Serialize as
+    // ISO so the client can `Date.parse()` it back without timezone issues.
+    lastUsedAt: row.lastUsedAt ? row.lastUsedAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -115,6 +119,46 @@ router.patch("/prompts/:id", async (req, res) => {
     .set({
       ...parsedBody.data,
       updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(userPrompts.id, parsedId.data.id),
+        eq(userPrompts.userId, userId),
+      ),
+    )
+    .returning();
+  if (!updated) {
+    res.status(404).json({ error: "Prompt not found" });
+    return;
+  }
+  res.json({ prompt: serialize(updated) });
+});
+
+/**
+ * Record one usage of a saved prompt. Increment is atomic at the row level
+ * (single UPDATE statement using `usage_count + 1`), so concurrent calls
+ * from multiple tabs/devices won't lose increments. Ownership is enforced
+ * inside the WHERE clause — a row owned by another user is indistinguishable
+ * from a missing row (both → 404).
+ *
+ * The endpoint is intentionally idempotent in shape but NOT in semantics:
+ * each POST counts as one use. Clients should call it once per "Send to
+ * Chat" action and not retry on success.
+ */
+router.post("/prompts/:id/use", async (req, res) => {
+  const userId = req.userId!;
+  const parsedId = IdParam.safeParse(req.params);
+  if (!parsedId.success) {
+    res.status(400).json({ error: "Invalid prompt id" });
+    return;
+  }
+  const [updated] = await db
+    .update(userPrompts)
+    .set({
+      usageCount: sql`${userPrompts.usageCount} + 1`,
+      // Use server NOW() so we don't depend on Node's clock or worry about
+      // skew between the API host and the DB host.
+      lastUsedAt: sql`NOW()`,
     })
     .where(
       and(

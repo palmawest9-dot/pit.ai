@@ -9,11 +9,14 @@ import {
   Trash2,
   Pencil,
   Tag,
+  ArrowUpDown,
+  Activity,
 } from "lucide-react";
 import { Link, useLocation } from "wouter";
 import { PromptCard } from "@/components/code-block";
 import { SaveAsPromptDialog } from "@/components/save-as-prompt-dialog";
 import {
+  recordPromptUsage,
   removeUserPrompt,
   useUserPrompts,
   PROMPT_CATEGORIES,
@@ -29,11 +32,47 @@ type Prompt = {
   content: string;
   category: PromptCategory;
   isUser?: boolean;
+  /** Usage count from the DB. Mock prompts always report 0. */
+  usageCount: number;
+  /** Epoch ms of the last "Send to Chat" click, or null if never used. */
+  lastUsedAt: number | null;
+  /** Epoch ms of when the prompt was first saved (used for default sort). */
+  createdAt: number;
 };
 
 // "all" is the sentinel for the unfiltered view; everything else is a real
 // PromptCategory id.
 type CategoryFilter = "all" | PromptCategory;
+
+// Sort options for the prompt list. "newest" preserves the historical
+// behavior — user-saved prompts (newest first) followed by the curated set.
+type SortMode = "newest" | "most-used" | "recently-used";
+
+const SORT_OPTIONS: { id: SortMode; label: string }[] = [
+  { id: "newest", label: "Newest" },
+  { id: "most-used", label: "Most used" },
+  { id: "recently-used", label: "Recently used" },
+];
+
+/**
+ * Lightweight "X ago" formatter for usage timestamps. Returns "just now"
+ * inside the first minute, "Nm/Nh/Nd ago" up to a week, then a short date.
+ * Pure function — no Intl.RelativeTimeFormat dependency to keep bundle small.
+ */
+function formatRelativeTime(epochMs: number): string {
+  const diffSec = Math.max(0, Math.round((Date.now() - epochMs) / 1000));
+  if (diffSec < 45) return "just now";
+  const diffMin = Math.round(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.round(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.round(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d ago`;
+  return new Date(epochMs).toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+  });
+}
 
 // Per-category visual treatment for the badge + filter swatches. Kept here
 // in the UI layer (not in user-prompts.ts) so colors can evolve without
@@ -80,7 +119,13 @@ function categoryLabel(id: PromptCategory): string {
   );
 }
 
-const MOCK_PROMPTS: Prompt[] = [
+// Mock prompts are defined without usage-tracking fields, then mapped to
+// full Prompt records below. They never accrue usage stats (no DB row to
+// update), so usageCount=0 and lastUsedAt=null make them sort to the bottom
+// of usage-based sorts.
+type MockPrompt = Omit<Prompt, "usageCount" | "lastUsedAt" | "createdAt">;
+
+const MOCK_PROMPTS_RAW: MockPrompt[] = [
   {
     id: "code-review",
     category: "coding",
@@ -171,10 +216,18 @@ After the one-liner, include a 2-line comment explaining what each pipe stage do
   },
 ];
 
+const MOCK_PROMPTS: Prompt[] = MOCK_PROMPTS_RAW.map((p) => ({
+  ...p,
+  usageCount: 0,
+  lastUsedAt: null,
+  createdAt: 0,
+}));
+
 export default function PromptsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
+  const [sortMode, setSortMode] = useState<SortMode>("newest");
   const userPrompts = useUserPrompts();
 
   // Edit dialog state. Lifted to the page level so it survives switching
@@ -186,7 +239,8 @@ export default function PromptsPage() {
 
   // User-saved prompts come first (newest at the top from the hook), then the
   // curated mock set. We tag user ones so the UI can show a "Saved" badge and
-  // the detail view can offer Edit / Delete actions.
+  // the detail view can offer Edit / Delete actions. Usage stats flow through
+  // unchanged so the list cards and detail view can render them.
   const allPrompts: Prompt[] = useMemo(() => {
     const mine: Prompt[] = userPrompts.map((p) => ({
       id: p.id,
@@ -195,6 +249,9 @@ export default function PromptsPage() {
       content: p.content,
       category: p.category,
       isUser: true,
+      usageCount: p.usageCount,
+      lastUsedAt: p.lastUsedAt,
+      createdAt: p.createdAt,
     }));
     return [...mine, ...MOCK_PROMPTS];
   }, [userPrompts]);
@@ -225,21 +282,44 @@ export default function PromptsPage() {
   };
 
   const q = query.trim().toLowerCase();
-  const visible = useMemo(
-    () =>
-      allPrompts.filter((p) => {
-        if (categoryFilter !== "all" && p.category !== categoryFilter)
-          return false;
-        if (
-          q &&
-          !p.title.toLowerCase().includes(q) &&
-          !p.description.toLowerCase().includes(q)
-        )
-          return false;
-        return true;
-      }),
-    [allPrompts, q, categoryFilter],
-  );
+  const visible = useMemo(() => {
+    const filtered = allPrompts.filter((p) => {
+      if (categoryFilter !== "all" && p.category !== categoryFilter)
+        return false;
+      if (
+        q &&
+        !p.title.toLowerCase().includes(q) &&
+        !p.description.toLowerCase().includes(q)
+      )
+        return false;
+      return true;
+    });
+
+    // Sort applied after filter. We never mutate `allPrompts` — copy first.
+    // For "newest" the historical order (user prompts newest-first, mock at
+    // the bottom) is preserved by NOT calling sort.
+    if (sortMode === "newest") return filtered;
+
+    const sorted = [...filtered];
+    if (sortMode === "most-used") {
+      // Highest usage first; tie-break by most-recent createdAt so newer
+      // saves rank above older ones with the same count. Mock prompts
+      // (count 0, createdAt 0) end up last as expected.
+      sorted.sort(
+        (a, b) =>
+          b.usageCount - a.usageCount || b.createdAt - a.createdAt,
+      );
+    } else {
+      // "recently-used": most recent lastUsedAt first; null/never-used
+      // fall to the bottom and sort among themselves by createdAt desc.
+      sorted.sort((a, b) => {
+        const aTs = a.lastUsedAt ?? -Infinity;
+        const bTs = b.lastUsedAt ?? -Infinity;
+        return bTs - aTs || b.createdAt - a.createdAt;
+      });
+    }
+    return sorted;
+  }, [allPrompts, q, categoryFilter, sortMode]);
 
   // Decide which view to render. If the user navigates to a user-prompt that
   // then gets deleted, fall back cleanly to the list.
@@ -253,6 +333,8 @@ export default function PromptsPage() {
         categoryFilter={categoryFilter}
         onCategoryFilterChange={setCategoryFilter}
         categoryCounts={categoryCounts}
+        sortMode={sortMode}
+        onSortModeChange={setSortMode}
         onOpen={setSelectedId}
       />
     );
@@ -273,6 +355,8 @@ export default function PromptsPage() {
         categoryFilter={categoryFilter}
         onCategoryFilterChange={setCategoryFilter}
         categoryCounts={categoryCounts}
+        sortMode={sortMode}
+        onSortModeChange={setSortMode}
         onOpen={setSelectedId}
       />
     );
@@ -325,6 +409,8 @@ function PromptList({
   categoryFilter,
   onCategoryFilterChange,
   categoryCounts,
+  sortMode,
+  onSortModeChange,
   onOpen,
 }: {
   prompts: Prompt[];
@@ -333,6 +419,8 @@ function PromptList({
   categoryFilter: CategoryFilter;
   onCategoryFilterChange: (next: CategoryFilter) => void;
   categoryCounts: Record<string, number>;
+  sortMode: SortMode;
+  onSortModeChange: (next: SortMode) => void;
   onOpen: (id: string) => void;
 }) {
   return (
@@ -413,6 +501,35 @@ function PromptList({
                 className="bg-[hsl(240_15%_10%)] text-white"
               >
                 {c.label} ({categoryCounts[c.id] ?? 0})
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="relative">
+          <ArrowUpDown
+            className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/40 pointer-events-none"
+            aria-hidden="true"
+          />
+          <select
+            value={sortMode}
+            onChange={(e) => onSortModeChange(e.target.value as SortMode)}
+            aria-label="Sort prompts"
+            className="pl-8 pr-3 py-2 rounded-xl text-sm text-white/90 outline-none transition-colors cursor-pointer"
+            style={{
+              background: "rgba(255,255,255,0.04)",
+              border: "1px solid rgba(255,255,255,0.08)",
+              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
+            }}
+            data-testid="select-prompt-sort"
+          >
+            {SORT_OPTIONS.map((o) => (
+              <option
+                key={o.id}
+                value={o.id}
+                className="bg-[hsl(240_15%_10%)] text-white"
+              >
+                {o.label}
               </option>
             ))}
           </select>
@@ -502,6 +619,23 @@ function PromptListItem({
       <p className="text-xs text-white/55 leading-relaxed line-clamp-3">
         {prompt.description || (prompt.isUser ? "Saved from chat" : "")}
       </p>
+      {prompt.isUser && prompt.usageCount > 0 && (
+        <div
+          className="mt-1 flex items-center gap-1.5 text-[11px] text-white/45"
+          data-testid={`usage-stats-card-${prompt.id}`}
+        >
+          <Activity
+            className="w-3 h-3 text-pink-300/70"
+            aria-hidden="true"
+          />
+          <span>
+            Used {prompt.usageCount} time{prompt.usageCount === 1 ? "" : "s"}
+            {prompt.lastUsedAt
+              ? ` · Last used ${formatRelativeTime(prompt.lastUsedAt)}`
+              : ""}
+          </span>
+        </div>
+      )}
     </button>
   );
 }
@@ -523,7 +657,12 @@ function PromptDetail({
   // Hand the prompt off to the chat input via a URL query param.
   // WelcomeScreen reads `?prompt=…` on mount, sets the input, and
   // strips the param. We only pre-fill — we never auto-send.
+  //
+  // For user-saved prompts, fire a usage-tracking ping in the background.
+  // It's intentionally fire-and-forget — navigation is never blocked, and
+  // network failures are swallowed so the UX stays snappy.
   const handleSendToChat = () => {
+    if (prompt.isUser) recordPromptUsage(prompt.id);
     setLocation(`/?prompt=${encodeURIComponent(prompt.content)}`);
   };
 
@@ -556,6 +695,27 @@ function PromptDetail({
         <p className="text-sm text-white/55 max-w-2xl leading-relaxed">
           {prompt.description}
         </p>
+        {prompt.isUser && (
+          <div
+            className="mt-1 flex items-center gap-1.5 text-xs text-white/55"
+            data-testid={`usage-stats-detail-${prompt.id}`}
+          >
+            <Activity
+              className="w-3.5 h-3.5 text-pink-300/70"
+              aria-hidden="true"
+            />
+            <span>
+              {prompt.usageCount === 0
+                ? "Not used yet"
+                : `Used ${prompt.usageCount} time${
+                    prompt.usageCount === 1 ? "" : "s"
+                  }`}
+              {prompt.lastUsedAt
+                ? ` · Last used ${formatRelativeTime(prompt.lastUsedAt)}`
+                : ""}
+            </span>
+          </div>
+        )}
       </header>
 
       <div className="flex items-center gap-3 flex-wrap">
