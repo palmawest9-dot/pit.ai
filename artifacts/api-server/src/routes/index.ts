@@ -7,6 +7,7 @@ import linkRouter from "./link";
 import anthropicRouter from "./anthropic/index";
 import memoryRouter from "./memory";
 import memoryPublicRouter from "./memory-public";
+import userPromptsRouter from "./user-prompts";
 import claudeProxyRouter from "./claude-proxy";
 import messagesRouter from "./messages";
 import botRouter from "./bot";
@@ -28,5 +29,6 @@ router.use(messagesRouter);
 router.use(botRouter);
 router.use(requireAuth, anthropicRouter);
 router.use(requireAuth, memoryRouter);
+router.use(requireAuth, userPromptsRouter);
 
 export default router;

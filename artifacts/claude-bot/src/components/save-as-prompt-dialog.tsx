@@ -95,12 +95,12 @@ export function SaveAsPromptDialog({
     !saving &&
     !duplicate;
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!canSave) return;
     setSaving(true);
     try {
       if (isEdit && editingPrompt) {
-        const updated = updateUserPrompt(editingPrompt.id, {
+        const updated = await updateUserPrompt(editingPrompt.id, {
           title: titleTrimmed,
           description: description.trim(),
           content, // preserve user's exact whitespace
@@ -109,12 +109,12 @@ export function SaveAsPromptDialog({
         if (!updated) {
           setSaving(false);
           setError(
-            "This prompt was deleted in another tab. Close this dialog and save it as a new one instead.",
+            "This prompt no longer exists on the server. Close this dialog and save it as a new one instead.",
           );
           return;
         }
       } else {
-        addUserPrompt({
+        await addUserPrompt({
           title: titleTrimmed,
           description: description.trim(),
           content,
@@ -123,10 +123,12 @@ export function SaveAsPromptDialog({
       }
       onSaved?.();
       onOpenChange(false);
-    } catch {
+    } catch (e) {
       setSaving(false);
       setError(
-        "Couldn't save — your browser storage may be full. Try removing old prompts.",
+        e instanceof Error
+          ? e.message
+          : "Couldn't save the prompt. Please try again.",
       );
     }
   };

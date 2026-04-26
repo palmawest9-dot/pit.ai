@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
+import { useAuth } from "./auth-context";
 
 // ── Categories ───────────────────────────────────────────────────────────────
+//
+// IMPORTANT: keep this list in sync with PROMPT_CATEGORY_IDS in
+// artifacts/api-server/src/routes/user-prompts.ts. The server validates
+// incoming categories against its own copy of this allow-list.
 
 export const PROMPT_CATEGORIES = [
   { id: "general", label: "General" },
@@ -22,6 +27,11 @@ export function isPromptCategory(value: unknown): value is PromptCategory {
 }
 
 // ── Prompt model ─────────────────────────────────────────────────────────────
+//
+// `id` stays a string at the client boundary so that mock prompts (string ids
+// like "code-review") and user prompts (numeric DB ids stringified) can coexist
+// in the same list and lookup paths without union types. The cache stringifies
+// server ids on read and parses them back on write.
 
 export type UserPrompt = {
   id: string;
@@ -32,7 +42,117 @@ export type UserPrompt = {
   createdAt: number;
 };
 
-const STORAGE_KEY = "pit_user_prompts";
+// ── API wire types ───────────────────────────────────────────────────────────
+
+type ApiPrompt = {
+  id: number;
+  title: string;
+  description: string;
+  content: string;
+  category: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+function fromApi(row: ApiPrompt): UserPrompt {
+  return {
+    id: String(row.id),
+    title: row.title,
+    description: row.description,
+    content: row.content,
+    category: isPromptCategory(row.category) ? row.category : DEFAULT_CATEGORY,
+    createdAt: Date.parse(row.createdAt),
+  };
+}
+
+async function readJson<T>(res: Response): Promise<T> {
+  const text = await res.text();
+  if (!text) return {} as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`Server returned non-JSON response (HTTP ${res.status})`);
+  }
+}
+
+async function apiGet(): Promise<UserPrompt[] | null> {
+  const res = await fetch("/api/prompts", { credentials: "same-origin" });
+  // 401 = not authenticated. Treat as "no prompts visible right now" so the UI
+  // gracefully renders the mock-only list instead of throwing.
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error(`Failed to load prompts (HTTP ${res.status})`);
+  const body = await readJson<{ prompts: ApiPrompt[] }>(res);
+  return (body.prompts ?? []).map(fromApi);
+}
+
+async function apiPost(input: {
+  title: string;
+  description: string;
+  content: string;
+  category: PromptCategory;
+}): Promise<UserPrompt> {
+  const res = await fetch("/api/prompts", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!res.ok) {
+    if (res.status === 401)
+      throw new Error("You need to sign in to save prompts.");
+    throw new Error(`Couldn't save the prompt (HTTP ${res.status})`);
+  }
+  const body = await readJson<{ prompt: ApiPrompt }>(res);
+  return fromApi(body.prompt);
+}
+
+async function apiPatch(
+  id: string,
+  patch: Partial<
+    Pick<UserPrompt, "title" | "description" | "content" | "category">
+  >,
+): Promise<UserPrompt | null> {
+  const res = await fetch(`/api/prompts/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    if (res.status === 401)
+      throw new Error("You need to sign in to edit prompts.");
+    throw new Error(`Couldn't update the prompt (HTTP ${res.status})`);
+  }
+  const body = await readJson<{ prompt: ApiPrompt }>(res);
+  return fromApi(body.prompt);
+}
+
+async function apiDelete(id: string): Promise<boolean> {
+  const res = await fetch(`/api/prompts/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    credentials: "same-origin",
+  });
+  if (res.status === 404) return false;
+  if (!res.ok) {
+    if (res.status === 401)
+      throw new Error("You need to sign in to delete prompts.");
+    throw new Error(`Couldn't delete the prompt (HTTP ${res.status})`);
+  }
+  return true;
+}
+
+// ── Module-level cache + subscriber pattern ─────────────────────────────────
+//
+// The cache is a singleton mirror of the user's prompts as known to the
+// server. All mutations go through the API and then update the cache, which
+// notifies React subscribers. This preserves the previous synchronous read
+// API (`useUserPrompts`, `findDuplicateContent`) while moving writes onto the
+// network.
+
+let cache: UserPrompt[] = [];
+let initialized = false;
+let inflight: Promise<void> | null = null;
 
 const listeners = new Set<() => void>();
 
@@ -46,120 +166,193 @@ function notify() {
   });
 }
 
-/**
- * Read a single raw localStorage entry and produce a fully-formed UserPrompt,
- * or return null if the entry is missing required fields. Legacy entries
- * persisted before the category field existed are normalized here: a missing
- * or unknown category falls back to DEFAULT_CATEGORY ("general") so existing
- * users keep their saved prompts when they upgrade.
- */
-function normalize(raw: unknown): UserPrompt | null {
-  if (!raw || typeof raw !== "object") return null;
-  const o = raw as Record<string, unknown>;
-  if (
-    typeof o.id !== "string" ||
-    typeof o.title !== "string" ||
-    typeof o.description !== "string" ||
-    typeof o.content !== "string" ||
-    typeof o.createdAt !== "number"
-  ) {
-    return null;
-  }
-  return {
-    id: o.id,
-    title: o.title,
-    description: o.description,
-    content: o.content,
-    createdAt: o.createdAt,
-    category: isPromptCategory(o.category) ? o.category : DEFAULT_CATEGORY,
-  };
+function setCache(next: UserPrompt[]) {
+  cache = next;
+  notify();
 }
 
-function readAll(): UserPrompt[] {
+async function loadOnce(): Promise<void> {
+  if (inflight) return inflight;
+  inflight = (async () => {
+    try {
+      const prompts = await apiGet();
+      if (prompts !== null) {
+        setCache(prompts);
+        await maybeMigrateLocalStorage();
+      } else {
+        // 401: leave cache empty, mark initialized so we don't spam the API.
+        setCache([]);
+      }
+      initialized = true;
+    } finally {
+      inflight = null;
+    }
+  })();
+  return inflight;
+}
+
+/**
+ * Force a fresh load from the server. Used after auth state transitions
+ * (sign-in / sign-out) so the cache reflects the new identity.
+ */
+export async function refreshUserPrompts(): Promise<void> {
+  initialized = false;
+  await loadOnce();
+}
+
+// ── localStorage → DB migration ─────────────────────────────────────────────
+//
+// Existing users have prompts in localStorage from before this feature
+// existed. Once they're authenticated and we've successfully loaded their
+// (possibly empty) DB collection, we POST any unmigrated localStorage
+// entries up to the API.
+//
+// Partial-failure safety: each entry is POSTed individually and the
+// localStorage key is only cleared once every entry succeeds. Failed entries
+// stay in localStorage for the next attempt. The migration flag is set only
+// on a clean run, so subsequent loads on the same device skip the work.
+
+const LEGACY_STORAGE_KEY = "pit_user_prompts";
+const MIGRATION_FLAG_KEY = "pit_user_prompts_migrated_v1";
+
+type LegacyEntry = {
+  id?: unknown;
+  title?: unknown;
+  description?: unknown;
+  content?: unknown;
+  category?: unknown;
+  createdAt?: unknown;
+};
+
+function readLegacyEntries(): LegacyEntry[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    const out: UserPrompt[] = [];
-    for (const item of parsed) {
-      const n = normalize(item);
-      if (n) out.push(n);
-    }
-    return out;
+    return parsed.filter(
+      (p): p is LegacyEntry => !!p && typeof p === "object",
+    );
   } catch {
     return [];
   }
 }
 
-function writeAll(prompts: UserPrompt[]) {
+async function maybeMigrateLocalStorage(): Promise<void> {
   if (typeof window === "undefined") return;
-  // Throws if quota exceeded — caller should catch and surface.
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(prompts));
-  notify();
-}
-
-function makeId(): string {
-  if (
-    typeof crypto !== "undefined" &&
-    typeof (crypto as Crypto & { randomUUID?: () => string }).randomUUID === "function"
-  ) {
-    return `user-${(crypto as Crypto & { randomUUID: () => string }).randomUUID()}`;
+  if (window.localStorage.getItem(MIGRATION_FLAG_KEY) === "true") return;
+  const legacy = readLegacyEntries();
+  if (legacy.length === 0) {
+    // Nothing to migrate, but record that we tried so we never re-check.
+    window.localStorage.setItem(MIGRATION_FLAG_KEY, "true");
+    return;
   }
-  return `user-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
+  // POST each entry; collect the originals that failed so we can preserve
+  // them in localStorage for a future retry.
+  const remaining: LegacyEntry[] = [];
+  const newRows: UserPrompt[] = [];
+  for (const entry of legacy) {
+    if (
+      typeof entry.title !== "string" ||
+      typeof entry.content !== "string" ||
+      entry.title.trim().length === 0 ||
+      entry.content.trim().length === 0
+    ) {
+      // Malformed legacy row — drop silently. It would have failed on
+      // server-side validation anyway and there's no useful data to keep.
+      continue;
+    }
+    try {
+      const created = await apiPost({
+        title: entry.title.trim(),
+        description:
+          typeof entry.description === "string" ? entry.description : "",
+        content: entry.content,
+        category: isPromptCategory(entry.category)
+          ? entry.category
+          : DEFAULT_CATEGORY,
+      });
+      newRows.push(created);
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.warn("[user-prompts] migration entry failed:", err);
+      remaining.push(entry);
+    }
+  }
+
+  if (remaining.length === 0) {
+    // Clean run — drop the legacy key and lock the migration so we don't
+    // re-import anything if the user re-saves something to localStorage.
+    window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    window.localStorage.setItem(MIGRATION_FLAG_KEY, "true");
+  } else {
+    window.localStorage.setItem(
+      LEGACY_STORAGE_KEY,
+      JSON.stringify(remaining),
+    );
+  }
+
+  if (newRows.length > 0) {
+    // Newly migrated rows: prepend (newest first) and re-notify.
+    setCache([...newRows, ...cache]);
+  }
 }
 
-export function addUserPrompt(input: {
+// ── Public API ──────────────────────────────────────────────────────────────
+
+export async function addUserPrompt(input: {
   title: string;
   description: string;
   content: string;
   category?: PromptCategory;
-}): UserPrompt {
-  const prompt: UserPrompt = {
-    id: makeId(),
+}): Promise<UserPrompt> {
+  const created = await apiPost({
     title: input.title,
     description: input.description,
     content: input.content,
     category: input.category ?? DEFAULT_CATEGORY,
-    createdAt: Date.now(),
-  };
-  // Newest first.
-  writeAll([prompt, ...readAll()]);
-  return prompt;
+  });
+  setCache([created, ...cache]);
+  return created;
 }
 
 /**
- * Patch an existing user prompt by id. Only the provided fields are updated;
- * createdAt and id are preserved. Returns the updated prompt, or null if no
- * prompt with that id exists.
+ * Patch an existing user prompt by id. Returns the updated prompt, or null
+ * if the row was not found (e.g. deleted in another tab).
  */
-export function updateUserPrompt(
+export async function updateUserPrompt(
   id: string,
   patch: Partial<
     Pick<UserPrompt, "title" | "description" | "content" | "category">
   >,
-): UserPrompt | null {
-  const all = readAll();
-  const idx = all.findIndex((p) => p.id === id);
-  if (idx === -1) return null;
-  const current = all[idx];
-  const updated: UserPrompt = {
-    ...current,
-    title: patch.title !== undefined ? patch.title : current.title,
-    description:
-      patch.description !== undefined ? patch.description : current.description,
-    content: patch.content !== undefined ? patch.content : current.content,
-    category: patch.category !== undefined ? patch.category : current.category,
-  };
-  const next = [...all];
-  next[idx] = updated;
-  writeAll(next);
+): Promise<UserPrompt | null> {
+  const updated = await apiPatch(id, patch);
+  if (!updated) {
+    // Row was missing on the server — drop any stale cache entry too.
+    if (cache.some((p) => p.id === id)) {
+      setCache(cache.filter((p) => p.id !== id));
+    }
+    return null;
+  }
+  // Replace in place to preserve the newest-first ordering invariant.
+  const idx = cache.findIndex((p) => p.id === id);
+  if (idx === -1) {
+    setCache([updated, ...cache]);
+  } else {
+    const next = [...cache];
+    next[idx] = updated;
+    setCache(next);
+  }
   return updated;
 }
 
-export function removeUserPrompt(id: string) {
-  writeAll(readAll().filter((p) => p.id !== id));
+export async function removeUserPrompt(id: string): Promise<void> {
+  await apiDelete(id);
+  if (cache.some((p) => p.id === id)) {
+    setCache(cache.filter((p) => p.id !== id));
+  }
 }
 
 /**
@@ -167,6 +360,8 @@ export function removeUserPrompt(id: string) {
  * content (after trimming whitespace), or null if none match. Pass `excludeId`
  * to ignore a specific prompt — useful in edit mode so a prompt isn't flagged
  * as a duplicate of itself.
+ *
+ * Reads from the in-memory cache, which is kept in sync with the server.
  */
 export function findDuplicateContent(
   content: string,
@@ -174,37 +369,56 @@ export function findDuplicateContent(
 ): UserPrompt | null {
   const target = content.trim();
   if (!target) return null;
-  for (const p of readAll()) {
+  for (const p of cache) {
     if (excludeId && p.id === excludeId) continue;
     if (p.content.trim() === target) return p;
   }
   return null;
 }
 
+// Tracked at module level so multiple consumers don't each re-fetch when the
+// auth status changes — only the first useEffect in any render cycle does.
+let lastSeenAuthStatus: string | null = null;
+
 /**
- * Subscribe to the user prompt collection. Re-renders when prompts change
- * in this tab (via add/remove) or in another tab (via the storage event).
+ * Subscribe to the user prompt collection. Triggers a one-shot load on
+ * first mount and re-renders whenever the cache changes (mutations, refresh,
+ * or completed migration). Also reacts to auth state transitions: signing
+ * in / out / switching accounts clears the cache and refetches so users
+ * never see another user's prompts.
  */
 export function useUserPrompts(): UserPrompt[] {
-  const [prompts, setPrompts] = useState<UserPrompt[]>(() => readAll());
+  const { status } = useAuth();
+  const [prompts, setPrompts] = useState<UserPrompt[]>(cache);
 
   useEffect(() => {
-    const onChange = () => setPrompts(readAll());
+    const onChange = () => setPrompts(cache);
     listeners.add(onChange);
 
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) onChange();
-    };
-    window.addEventListener("storage", onStorage);
-
-    // Pick up any change that happened between initial render and effect mount.
-    onChange();
+    if (!initialized && !inflight) {
+      // Fire-and-forget: the cache will notify on success/failure.
+      void loadOnce();
+    } else {
+      // Reflect any change that landed between render and effect mount.
+      onChange();
+    }
 
     return () => {
       listeners.delete(onChange);
-      window.removeEventListener("storage", onStorage);
     };
   }, []);
+
+  // When the auth status flips ("loading" → "authenticated" → "unauthenticated"
+  // and back), reset the cache and refetch. Skips the very first observation
+  // since `loadOnce` above already covers initial mount.
+  useEffect(() => {
+    if (status === "loading") return;
+    if (lastSeenAuthStatus !== null && lastSeenAuthStatus !== status) {
+      setCache([]);
+      void refreshUserPrompts();
+    }
+    lastSeenAuthStatus = status;
+  }, [status]);
 
   return prompts;
 }

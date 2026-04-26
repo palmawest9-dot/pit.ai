@@ -1,0 +1,156 @@
+import { Router, type IRouter } from "express";
+import { z } from "zod";
+import { and, desc, eq } from "drizzle-orm";
+import { db, userPrompts, type UserPromptRow } from "@workspace/db";
+
+const router: IRouter = Router();
+
+// Keep this list in sync with `PROMPT_CATEGORIES` in
+// artifacts/claude-bot/src/lib/user-prompts.ts. Storing categories as plain
+// text in the DB lets us add new ones without a destructive migration; the
+// allow-list lives at the API boundary instead.
+const PROMPT_CATEGORY_IDS = [
+  "general",
+  "coding",
+  "writing",
+  "marketing",
+  "research",
+  "analysis",
+] as const;
+
+const CategoryEnum = z.enum(PROMPT_CATEGORY_IDS);
+
+// Tight server-side limits — match the dialog's UX limits and prevent
+// pathological payloads from filling up the row store.
+const TITLE_MAX = 120;
+const DESCRIPTION_MAX = 240;
+const CONTENT_MAX = 8000;
+
+const CreatePromptBody = z.object({
+  title: z.string().trim().min(1).max(TITLE_MAX),
+  description: z.string().trim().max(DESCRIPTION_MAX).default(""),
+  // Preserve user whitespace in content (no trim) but enforce a hard ceiling.
+  content: z.string().min(1).max(CONTENT_MAX),
+  category: CategoryEnum.default("general"),
+});
+
+// All fields optional on PATCH; at least one must be present.
+const UpdatePromptBody = z
+  .object({
+    title: z.string().trim().min(1).max(TITLE_MAX).optional(),
+    description: z.string().trim().max(DESCRIPTION_MAX).optional(),
+    content: z.string().min(1).max(CONTENT_MAX).optional(),
+    category: CategoryEnum.optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, {
+    message: "At least one field must be provided",
+  });
+
+const IdParam = z.object({
+  id: z.coerce.number().int().positive(),
+});
+
+/**
+ * Convert a DB row to the shape the client expects. Keep this small — the
+ * client converts further (e.g. `id: String(row.id)`) at the boundary.
+ */
+function serialize(row: UserPromptRow) {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    content: row.content,
+    category: row.category,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+router.get("/prompts", async (req, res) => {
+  const userId = req.userId!;
+  const rows = await db
+    .select()
+    .from(userPrompts)
+    .where(eq(userPrompts.userId, userId))
+    .orderBy(desc(userPrompts.createdAt));
+  res.json({ prompts: rows.map(serialize) });
+});
+
+router.post("/prompts", async (req, res) => {
+  const userId = req.userId!;
+  const parsed = CreatePromptBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid prompt payload" });
+    return;
+  }
+  const [created] = await db
+    .insert(userPrompts)
+    .values({
+      userId,
+      title: parsed.data.title,
+      description: parsed.data.description,
+      content: parsed.data.content,
+      category: parsed.data.category,
+    })
+    .returning();
+  res.status(201).json({ prompt: serialize(created) });
+});
+
+router.patch("/prompts/:id", async (req, res) => {
+  const userId = req.userId!;
+  const parsedId = IdParam.safeParse(req.params);
+  if (!parsedId.success) {
+    res.status(400).json({ error: "Invalid prompt id" });
+    return;
+  }
+  const parsedBody = UpdatePromptBody.safeParse(req.body);
+  if (!parsedBody.success) {
+    res.status(400).json({ error: "Invalid prompt patch payload" });
+    return;
+  }
+  // Ownership is enforced inside the WHERE so a row owned by another user
+  // is indistinguishable from a missing row — both return 404.
+  const [updated] = await db
+    .update(userPrompts)
+    .set({
+      ...parsedBody.data,
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(userPrompts.id, parsedId.data.id),
+        eq(userPrompts.userId, userId),
+      ),
+    )
+    .returning();
+  if (!updated) {
+    res.status(404).json({ error: "Prompt not found" });
+    return;
+  }
+  res.json({ prompt: serialize(updated) });
+});
+
+router.delete("/prompts/:id", async (req, res) => {
+  const userId = req.userId!;
+  const parsedId = IdParam.safeParse(req.params);
+  if (!parsedId.success) {
+    res.status(400).json({ error: "Invalid prompt id" });
+    return;
+  }
+  const [deleted] = await db
+    .delete(userPrompts)
+    .where(
+      and(
+        eq(userPrompts.id, parsedId.data.id),
+        eq(userPrompts.userId, userId),
+      ),
+    )
+    .returning({ id: userPrompts.id });
+  if (!deleted) {
+    res.status(404).json({ error: "Prompt not found" });
+    return;
+  }
+  res.status(204).end();
+});
+
+export default router;

@@ -1,0 +1,47 @@
+import {
+  pgTable,
+  serial,
+  integer,
+  text,
+  timestamp,
+  index,
+} from "drizzle-orm/pg-core";
+import { users } from "./users";
+
+/**
+ * Per-user saved prompt library. Each row belongs to exactly one user; the
+ * cascade on delete keeps the table clean if a user is removed.
+ *
+ * `category` is stored as plain text rather than a pg enum so that adding a
+ * new category in the app does not require a destructive migration. The API
+ * layer validates incoming values against an allow-list before write.
+ */
+export const userPrompts = pgTable(
+  "user_prompts",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    content: text("content").notNull(),
+    category: text("category").notNull().default("general"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => ({
+    // Primary access pattern is "all of a user's prompts, newest first".
+    byUserCreatedAt: index("user_prompts_user_id_created_at_idx").on(
+      t.userId,
+      t.createdAt,
+    ),
+  }),
+);
+
+export type UserPromptRow = typeof userPrompts.$inferSelect;
+export type InsertUserPromptRow = typeof userPrompts.$inferInsert;

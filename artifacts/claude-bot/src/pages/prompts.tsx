@@ -591,14 +591,23 @@ function PromptDetail({
         {prompt.isUser && (
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
               if (
-                window.confirm(
+                !window.confirm(
                   `Delete "${prompt.title}" from your saved prompts?\n\nThis can't be undone.`,
                 )
               ) {
-                removeUserPrompt(prompt.id);
+                return;
+              }
+              try {
+                await removeUserPrompt(prompt.id);
                 onBack();
+              } catch (e) {
+                window.alert(
+                  e instanceof Error
+                    ? e.message
+                    : "Couldn't delete the prompt. Please try again.",
+                );
               }
             }}
             data-testid="button-delete-prompt"
