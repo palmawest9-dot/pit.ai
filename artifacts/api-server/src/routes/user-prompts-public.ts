@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db, userPrompts } from "@workspace/db";
 
 /**
@@ -25,6 +25,37 @@ const router: IRouter = Router();
 
 const IdParam = z.object({
   id: z.coerce.number().int().positive(),
+});
+
+/**
+ * Public feed: every prompt whose owner has flipped `is_public = true`,
+ * newest first. Anonymous — no auth required, no owner info exposed.
+ *
+ * Payload mirrors the single-prompt endpoint's trim policy: only
+ * `{id, title, description, content, category}`. Content is included
+ * because the feed UI offers a one-click "Use this prompt" action that
+ * hands the body off to the chat input — making viewers wait for a second
+ * round-trip per card would be silly when the owner has already opted in
+ * to publishing the body. Owner id, timestamps, usage counts, and the
+ * `isFavorite` / `isPublic` flags themselves stay on the server.
+ *
+ * No pagination yet — the feed is small (a handful of public prompts in
+ * practice). If it grows past a few hundred rows, layer in
+ * `?limit=&cursor=` here without changing the response shape.
+ */
+router.get("/prompts/public", async (_req, res) => {
+  const rows = await db
+    .select({
+      id: userPrompts.id,
+      title: userPrompts.title,
+      description: userPrompts.description,
+      content: userPrompts.content,
+      category: userPrompts.category,
+    })
+    .from(userPrompts)
+    .where(eq(userPrompts.isPublic, true))
+    .orderBy(desc(userPrompts.createdAt));
+  res.json({ prompts: rows });
 });
 
 router.get("/prompts/public/:id", async (req, res) => {

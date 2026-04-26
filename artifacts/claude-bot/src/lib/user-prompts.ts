@@ -586,12 +586,39 @@ export async function setPromptPublic(
 }
 
 /**
- * Fetch a single public-shared prompt by id. Returns null on 404 (the
- * prompt is private, the id is invalid, or it doesn't exist — server
- * intentionally collapses all three cases). One-shot, not cached: viewers
- * may not be authenticated, and there's no point keeping a per-page cache
- * around a single read.
+ * Fetch every public-shared prompt, newest first. Anonymous; returns an
+ * empty array when nothing is shared yet. Throws on transport / non-2xx
+ * errors so the page can surface a retry-friendly error state.
+ *
+ * Uncached: viewers may not be authenticated and the feed turns over as
+ * owners share / unshare — keeping a stale module-level cache here would
+ * make Public ↔ Private toggles look broken to the next visitor.
  */
+export async function fetchPublicPromptFeed(): Promise<PublicPrompt[]> {
+  const res = await fetch("/api/prompts/public", {
+    credentials: "same-origin",
+  });
+  if (!res.ok) {
+    throw new Error(`Couldn't load shared prompts (HTTP ${res.status})`);
+  }
+  const body = await readJson<{
+    prompts: Array<{
+      id: number;
+      title: string;
+      description: string;
+      content: string;
+      category: string;
+    }>;
+  }>(res);
+  return (body.prompts ?? []).map((p) => ({
+    id: String(p.id),
+    title: p.title,
+    description: p.description,
+    content: p.content,
+    category: isPromptCategory(p.category) ? p.category : DEFAULT_CATEGORY,
+  }));
+}
+
 export async function fetchPublicPrompt(
   id: string,
 ): Promise<PublicPrompt | null> {

@@ -98,11 +98,11 @@ export default function PublicPromptPage({ id }: { id: string }) {
             private.
           </p>
           <Link
-            href="/prompts"
+            href="/prompts/public"
             className="mt-2 inline-flex items-center gap-1.5 text-xs text-white/60 hover:text-white/85 transition-colors"
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-            Browse the prompt library
+            Browse other shared prompts
           </Link>
         </div>
       )}

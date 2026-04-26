@@ -10,6 +10,7 @@ import AdminPage from "@/pages/admin";
 import StatsPage from "@/pages/stats";
 import PromptsPage from "@/pages/prompts";
 import PublicPromptPage from "@/pages/public-prompt";
+import PublicPromptFeedPage from "@/pages/public-prompt-feed";
 import MessagesPage from "@/pages/messages";
 import DashboardPage from "@/pages/dashboard";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
@@ -68,12 +69,14 @@ function Router() {
       <Route path="/admin" component={AdminPage} />
       <Route path="/stats" component={StatsPage} />
       {/*
-        Public read-only share link. Must be declared BEFORE the catch-all
-        `/prompts` so the more specific path wins. Wouter's <Switch> uses
-        the first match — bare `/prompts` matches exactly and wouldn't
-        absorb `/prompts/:id/public`, but the explicit ordering documents
-        the intent.
+        Public read-only share routes. Both must be declared BEFORE the
+        catch-all `/prompts` so the more specific paths win. Wouter's
+        <Switch> uses the first match. The two `/prompts/public` routes
+        are disjoint by segment count (`:id/public` requires three
+        segments, `public` alone is two), so order between them doesn't
+        matter — but list the feed first since it's the discovery surface.
       */}
+      <Route path="/prompts/public" component={PublicPromptFeedPage} />
       <Route path="/prompts/:id/public">
         {(p: { id?: string }) => (
           <PublicPromptPage id={p.id ?? ""} />
