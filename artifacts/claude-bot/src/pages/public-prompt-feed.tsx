@@ -155,7 +155,7 @@ export default function PublicPromptFeedPage() {
       // is the user-visible signal that the action didn't take. (A toast
       // would be nicer but is out of scope for this task.)
       if (prevSnapshot) {
-        const snapshot = prevSnapshot;
+        const snapshot: { voteCount: number; hasVoted: boolean } = prevSnapshot;
         setState((s) =>
           s.kind === "ready"
             ? {

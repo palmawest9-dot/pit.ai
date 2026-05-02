@@ -161,19 +161,6 @@ router.post("/auth/signup", async (req, res) => {
 
   const [existing] = await db.select().from(users).where(eq(users.email, normalizedEmail));
   if (existing) {
-    // Special case: owner can re-signup to reset their password and reactivate.
-    if (isOwnerEmail(normalizedEmail)) {
-      const newHash = await hashPassword(password);
-      const [updated] = await db
-        .update(users)
-        .set({ passwordHash: newHash, status: "active", approvedAt: new Date(), rejectedAt: null })
-        .where(eq(users.id, existing.id))
-        .returning();
-      const session = await createSession(updated.id);
-      res.cookie(SESSION_COOKIE, session.token, sessionCookieOptions());
-      res.status(200).json({ id: updated.id, email: updated.email, status: updated.status });
-      return;
-    }
     // Block re-signup of rejected users for 24h.
     if (existing.status === "rejected" && existing.rejectedAt) {
       const blockUntil = existing.rejectedAt.getTime() + 24 * 60 * 60 * 1000;

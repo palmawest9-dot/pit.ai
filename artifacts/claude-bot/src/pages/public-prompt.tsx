@@ -132,7 +132,7 @@ export default function PublicPromptPage({ id }: { id: string }) {
       );
     } catch {
       if (prevSnapshot) {
-        const snapshot = prevSnapshot;
+        const snapshot: { voteCount: number; hasVoted: boolean } = prevSnapshot;
         setState((s) =>
           s.kind === "ready" && s.prompt.id === promptId
             ? {
