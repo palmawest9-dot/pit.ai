@@ -80,7 +80,7 @@ export function ModelPicker({
         )}
       </div>
 
-      <div className="max-h-[min(56vh,420px)] overflow-y-auto overscroll-contain max-md:max-h-none max-md:overflow-visible">
+      <div className="overflow-visible">
         {sections.map((section) => {
           const currentInSection = section.items.some(
             (m) => m.id === currentModelId

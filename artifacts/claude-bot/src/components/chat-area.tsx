@@ -833,7 +833,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           {modelMenuOpen && !isMobile && (
             <div
               ref={dropdownRef}
-              className="kg-enter absolute bottom-full left-0 z-50 mb-2 w-[min(420px,100%)]"
+              className="kg-enter relative z-50 mb-2 w-[min(420px,100%)]"
             >
               <ModelPicker
                 models={MODELS}

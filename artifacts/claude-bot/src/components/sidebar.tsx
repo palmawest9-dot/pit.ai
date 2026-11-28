@@ -477,7 +477,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           <button
             onClick={() => setSettingsOpen((v) => !v)}
             className={cn(
-              "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150 relative",
+              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150 relative",
               settingsOpen
                 ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
                 : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
@@ -496,7 +496,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           <button
             onClick={() => setLinkOpen((v) => !v)}
             className={cn(
-              "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
+              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
               linkOpen
                 ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
                 : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
@@ -509,7 +509,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           <button
             onClick={() => setMemoryOpen((v) => !v)}
             className={cn(
-              "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
+              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
               memoryOpen
                 ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
                 : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
@@ -525,7 +525,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
               onClose();
             }}
             className={cn(
-              "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
+              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
               location === "/dashboard"
                 ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
                 : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
@@ -542,7 +542,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
               onClose();
             }}
             className={cn(
-              "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
+              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
               location === "/keys"
                 ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
                 : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
@@ -559,7 +559,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
               onClose();
             }}
             className={cn(
-              "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
+              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
               location === "/stats"
                 ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
                 : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
@@ -577,7 +577,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                 onClose();
               }}
               className={cn(
-                "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
+                "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
                 location === "/admin"
                   ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
                   : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
