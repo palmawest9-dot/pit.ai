@@ -1,12 +1,13 @@
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi, type ProviderModelFeed } from "@/lib/admin-api";
 import { useAuth } from "@/lib/auth-context";
 import type { ModelOption } from "@/components/model-picker";
 
 /**
  * The chat model rail = the seeded list in chat-area plus every model name the
- * deployment's saved provider keys actually unlock (auto-discovered on key save).
+ * deployment's saved provider keys actually unlock (auto-discovered from the
+ * provider's own model list, on page load and on key save).
  */
 
 const TAG_BY_PROVIDER: Record<string, string> = {
@@ -17,43 +18,180 @@ const TAG_BY_PROVIDER: Record<string, string> = {
   openrouter: "Others",
 };
 
-function humanize(id: string): string {
-  const bare = id.includes("/") ? id.split("/").slice(-1)[0] : id;
-  const words = bare
-    .replace(/:free$/, "")
-    .replace(/[-_]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  return words.replace(/\b\w/g, (c) => c.toUpperCase());
+/** Words with a fixed casing. Anything else is capitalised as a plain word. */
+const BRAND_WORDS: Record<string, string> = {
+  gpt: "GPT",
+  oss: "OSS",
+  claude: "Claude",
+  opus: "Opus",
+  sonnet: "Sonnet",
+  haiku: "Haiku",
+  gemini: "Gemini",
+  flash: "Flash",
+  pro: "Pro",
+  llama: "Llama",
+  deepseek: "DeepSeek",
+  instruct: "Instruct",
+  mini: "Mini",
+  turbo: "Turbo",
+  chat: "Chat",
+  coder: "Coder",
+  vision: "Vision",
+  reasoning: "Reasoning",
+  mistral: "Mistral",
+  qwen: "Qwen",
+  gemma: "Gemma",
+  phi: "Phi",
+  nova: "Nova",
+  preview: "Preview",
+  latest: "Latest",
+};
+
+/**
+ * Identity of a model, independent of where it was listed: provider namespace and
+ * the OpenRouter `:free` suffix are not part of it, and case does not matter.
+ * `openai/gpt-4o` and `gpt-4o` are the same model, so they get one row.
+ */
+export function modelKey(id: string): string {
+  const bare = id.replace(/:free$/i, "").trim();
+  const last = bare.includes("/") ? bare.split("/").pop() ?? bare : bare;
+  return last.toLowerCase();
+}
+
+function renderToken(token: string): string {
+  const lower = token.toLowerCase();
+  if (/^o\d+$/.test(lower)) return lower; // o1, o3, o4
+  if (/^\d+(\.\d+)?o$/.test(lower)) return lower; // 4o
+  if (/^\d+(\.\d+)?[bk]$/.test(lower)) return lower.toUpperCase(); // 8b, 70b, 1.5b
+  if (BRAND_WORDS[lower]) return BRAND_WORDS[lower];
+  if (/^\d/.test(token)) return token;
+  return token.charAt(0).toUpperCase() + token.slice(1);
+}
+
+/**
+ * Display name for a raw model id, e.g. `claude-opus-4-5` -> "Claude Opus 4.5",
+ * `gpt-4o-mini` -> "GPT-4o Mini", `claude-3-5-sonnet-20241022` -> "Claude 3.5
+ * Sonnet". The id itself is never rewritten — only the label.
+ */
+export function humanizeModelId(id: string): { label: string; free: boolean } {
+  const free = /:free$/i.test(id);
+  const withoutFree = id.replace(/:free$/i, "");
+  const bare = withoutFree.includes("/")
+    ? withoutFree.split("/").pop() ?? withoutFree
+    : withoutFree;
+
+  const parts: string[] = [];
+  for (const raw of bare.split(/[-_\s]+/)) {
+    if (!raw) continue;
+    if (/^(19|20)\d{6}$/.test(raw)) continue; // release date suffix
+    const prev = parts[parts.length - 1];
+    if (
+      prev &&
+      /^\d+$/.test(prev) &&
+      /^\d+$/.test(raw) &&
+      prev.length <= 2 &&
+      raw.length <= 2
+    ) {
+      parts[parts.length - 1] = `${prev}.${raw}`; // 4-5 -> 4.5, 3-5 -> 3.5
+      continue;
+    }
+    parts.push(raw);
+  }
+
+  let label = "";
+  let hyphenChain = false;
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i];
+    const lower = part.toLowerCase();
+    const prevLower = parts[i - 1]?.toLowerCase() ?? "";
+    if (/^o\d+$/.test(lower)) hyphenChain = true;
+    const glue =
+      i === 0
+        ? ""
+        : hyphenChain || // o3-mini
+          (prevLower === "gpt" && /^\d+(\.\d+)?o?$/.test(lower)) || // GPT-4, GPT-3.5, GPT-4o
+          /^\d+(\.\d+)?o$/.test(lower) // …-4o
+          ? "-"
+          : " ";
+    label += glue + (hyphenChain && i > 0 ? part.toLowerCase() : renderToken(part));
+  }
+
+  return { label: label || id, free };
 }
 
 export function mergeModels(
   base: readonly ModelOption[],
   providers: readonly ProviderModelFeed[]
 ): ModelOption[] {
-  const seen = new Set(base.map((m) => m.id));
+  const seen = new Set(base.map((m) => modelKey(m.id)));
   const out: ModelOption[] = [...base];
   for (const provider of providers) {
-    const tag = TAG_BY_PROVIDER[provider.providerName] ?? "Others";
+    const tag = TAG_BY_PROVIDER[provider.providerName.toLowerCase()] ?? "Others";
     for (const id of provider.models) {
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const label = humanize(id);
+      const key = modelKey(id);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const { label, free } = humanizeModelId(id);
       out.push({
         id,
         label,
         shortLabel: label.length > 22 ? `${label.slice(0, 21)}…` : label,
         desc: `From your ${provider.label} key`,
         tag,
-        badge: "discovered",
+        badge: free ? "free" : "discovered",
       });
     }
   }
   return out;
 }
 
+/**
+ * Once per page load, ask the server to re-list the models for every provider
+ * that already holds a key, so a key saved before discovery existed (or one that
+ * has since unlocked more models) is picked up without a manual Test click.
+ * Best effort: a failure leaves the stored list untouched.
+ */
+let discoveryStarted = false;
+
+export function useAutoDiscoverModels(): void {
+  const { status } = useAuth();
+  const queryClient = useQueryClient();
+  const providers = useQuery({
+    queryKey: ["admin2", "providers"],
+    queryFn: () => adminApi.providers.list(),
+    staleTime: 60_000,
+    retry: false,
+    enabled: status === "authenticated",
+  });
+  const runOnce = useRef(false);
+
+  useEffect(() => {
+    if (runOnce.current || discoveryStarted || !providers.isSuccess) return;
+    runOnce.current = true;
+    discoveryStarted = true;
+    const targets = (providers.data ?? []).filter((p) => p.apiKeyMasked && p.isActive);
+    if (targets.length === 0) return;
+    void (async () => {
+      let changed = false;
+      for (const provider of targets) {
+        try {
+          const result = await adminApi.providers.discover(provider.id);
+          if (result.added.length > 0) changed = true;
+        } catch {
+          // Keep the stored models; discovery never blocks the page.
+        }
+      }
+      if (changed) {
+        await queryClient.invalidateQueries({ queryKey: ["admin2", "providers"] });
+      }
+      await queryClient.invalidateQueries({ queryKey: ["admin2", "providers", "models"] });
+    })();
+  }, [providers.isSuccess, providers.data, queryClient]);
+}
+
 export function useAvailableModels(base: readonly ModelOption[]): ModelOption[] {
   const { status } = useAuth();
+  useAutoDiscoverModels();
   const { data } = useQuery({
     queryKey: ["admin2", "providers", "models"],
     queryFn: () => adminApi.providers.models(),

@@ -17,6 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { adminApi, type Provider } from "@/lib/admin-api";
+import { useAutoDiscoverModels } from "@/lib/provider-models";
 import { cn } from "@/lib/utils";
 
 /**
@@ -80,14 +81,39 @@ const SLOTS: KeySlot[] = [
     ],
     docs: "aistudio.google.com → Get API key",
   },
+  {
+    key: "openrouter",
+    name: "OpenRouter",
+    slug: "openrouter",
+    glyph: "·",
+    hint: "Community models answer here",
+    placeholder: "sk-or-v1-…",
+    baseUrl: "https://openrouter.ai/api/v1",
+    defaultModel: "meta-llama/llama-3.3-70b-instruct",
+    models: [
+      "minimax/minimax-m2.5:free",
+      "openai/gpt-oss-120b:free",
+      "meta-llama/llama-3.3-70b-instruct",
+    ],
+    docs: "openrouter.ai → Keys",
+  },
 ];
 
 function findBySlot(providers: Provider[], slot: KeySlot) {
-  return providers.find(
-    (p) =>
-      p.providerName === slot.key ||
-      (slot.key === "gemini" && p.providerName === "google")
-  );
+  return providers.find((p) => {
+    const name = p.providerName.toLowerCase();
+    if (name === slot.key) return true;
+    if (slot.key === "gemini" && name === "google") return true;
+    // A row may have been created under another name for the same service.
+    if (slot.key === "openrouter") {
+      return (
+        name === "open_router" ||
+        p.baseUrl.toLowerCase().includes("openrouter") ||
+        p.label.toLowerCase().includes("openrouter")
+      );
+    }
+    return false;
+  });
 }
 
 type TestState =
@@ -575,6 +601,11 @@ export default function KeysPage() {
     enabled: me.isSuccess,
   });
 
+  // Refresh the model list of every saved key on load, so keys saved before
+  // discovery existed (or ones that have since unlocked more models) show up
+  // without a manual Test click.
+  useAutoDiscoverModels();
+
   const denial = me.error instanceof Error ? me.error.message : null;
   const needsSignIn = denial === "Not authenticated" || denial === "Session expired";
   const forbidden = Boolean(denial) && !needsSignIn;
@@ -624,9 +655,9 @@ export default function KeysPage() {
             AES-256-GCM at rest
           </p>
           <p className="kg-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
-            {providers.isLoading
-              ? "Reading keyring…"
-              : `${configuredCount}/${SLOTS.length} providers configured`}
+            {providers.isSuccess
+              ? `${configuredCount}/${SLOTS.length} providers configured`
+              : "Reading keyring…"}
           </p>
           <p className="kg-mono ml-auto text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
             never exposed to the browser

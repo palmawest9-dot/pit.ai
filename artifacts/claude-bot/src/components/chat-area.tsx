@@ -825,7 +825,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             Bring your own key. Switch models in one keystroke.
           </h1>
           <p className="max-w-[52ch] text-[14px] leading-relaxed text-[var(--kg-muted)] sm:text-[15px]">
-            One chat window, three providers, zero metering surprises. Keys stay
+            One chat window, four providers, zero metering surprises. Keys stay
             masked on your server; the switcher above the transcript always
             tells you what is answering.
           </p>

@@ -140,37 +140,101 @@ router.delete("/:id", requireAdmin("superadmin"), async (req, res) => {
 
 // POST /api/admin2/providers/:id/test
 //
-// Probes `<baseUrl>/models` with the provider's own auth scheme, so the keyring
-// can report how many models the key actually unlocks.
-function providerHeaders(providerName: string, apiKey: string | null): Record<string, string> {
-  if (!apiKey) return {};
-  if (providerName === "anthropic") {
-    return { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
+// Probes the provider's model-list endpoint so the keyring can report every
+// model the key actually unlocks.
+//
+// A key can be pointed at the provider's own API or at an OpenAI-compatible
+// proxy that serves its real catalogue on a different path and auth scheme than
+// the provider native one (a proxy row stored as "anthropic" answering only 5
+// models at `/models` while `/v1/models` with a bearer token lists the lot).
+// So the probe tries each plausible URL with each auth scheme the family uses,
+// follows pagination, and returns the union of every id it saw. It never invents
+// ids: anything not returned by the provider is not listed.
+function modelListUrls(providerName: string, baseUrl: string): string[] {
+  const base = normalizeProviderBaseUrl(providerName, baseUrl).trim().replace(/\/+$/, "");
+  const urls: string[] = [];
+  const add = (url: string) => {
+    if (url && !urls.includes(url)) urls.push(url);
+  };
+  add(`${base}/models`);
+  if (!/\/v\d+(\.\d+)?$/.test(base)) add(`${base}/v1/models`);
+  try {
+    const { origin } = new URL(base);
+    add(`${origin}/v1/models`);
+    add(`${origin}/models`);
+  } catch {
+    // The stored URL is not absolute, so the direct candidates are all we have.
   }
-  return { Authorization: `Bearer ${apiKey}` };
+  return urls;
+}
+
+function authHeaderVariants(
+  providerName: string,
+  apiKey: string | null
+): Array<Record<string, string>> {
+  if (!apiKey) return [{}];
+  const bearer = { Authorization: `Bearer ${apiKey}` };
+  if (providerName === "anthropic") {
+    return [{ "x-api-key": apiKey, "anthropic-version": "2023-06-01" }, bearer];
+  }
+  return [bearer];
 }
 
 export function extractModelIds(body: unknown): string[] {
-  if (!body || typeof body !== "object") return [];
-  const record = body as { data?: unknown; models?: unknown };
   const ids: string[] = [];
   const push = (raw: unknown) => {
     if (typeof raw !== "string" || raw.length === 0) return;
-    const id = raw.replace(/^models\//, "");
-    if (!ids.includes(id)) ids.push(id);
+    const id = raw.trim().replace(/^models\//, "");
+    if (id.length > 0 && !ids.includes(id)) ids.push(id);
   };
-  if (Array.isArray(record.data)) {
-    for (const entry of record.data) {
-      push((entry as { id?: unknown })?.id);
+  const pushEntries = (entries: unknown[]) => {
+    for (const entry of entries) {
+      if (typeof entry === "string") {
+        push(entry);
+        continue;
+      }
+      if (!entry || typeof entry !== "object") continue;
+      const item = entry as { id?: unknown; name?: unknown; model?: unknown };
+      push(item.id ?? item.model ?? item.name);
     }
+  };
+  // Some proxies answer with a bare top-level array (spec §3c).
+  if (Array.isArray(body)) {
+    pushEntries(body);
+    return ids.sort((a, b) => a.localeCompare(b));
   }
-  if (Array.isArray(record.models)) {
-    for (const entry of record.models) {
-      const item = entry as { id?: unknown; name?: unknown };
-      push(item?.id ?? item?.name);
-    }
+  if (!body || typeof body !== "object") return ids;
+  const record = body as { data?: unknown; models?: unknown; result?: unknown };
+  if (Array.isArray(record.data)) pushEntries(record.data);
+  if (Array.isArray(record.models)) pushEntries(record.models);
+  const result = record.result;
+  if (result && typeof result === "object") {
+    const nested = result as { data?: unknown; models?: unknown };
+    if (Array.isArray(nested.data)) pushEntries(nested.data);
+    if (Array.isArray(nested.models)) pushEntries(nested.models);
   }
   return ids.sort((a, b) => a.localeCompare(b));
+}
+
+/** Next page for the two pagination schemes the model endpoints use. */
+function nextPageUrl(url: string, body: unknown): string | null {
+  if (!body || typeof body !== "object") return null;
+  const record = body as { has_more?: unknown; last_id?: unknown; after?: unknown; links?: unknown };
+  const links = record.links;
+  if (links && typeof links === "object") {
+    const next = (links as { next?: unknown }).next;
+    if (typeof next === "string" && next.length > 0) return next;
+  }
+  if (record.has_more === true) {
+    const cursor = typeof record.last_id === "string" ? record.last_id : record.after;
+    if (typeof cursor === "string" && cursor.length > 0) {
+      const next = new URL(url);
+      next.searchParams.set("after_id", cursor);
+      next.searchParams.set("limit", "1000");
+      return next.toString();
+    }
+  }
+  return null;
 }
 
 interface ModelProbe {
@@ -178,11 +242,85 @@ interface ModelProbe {
   status?: number;
   url: string;
   models: string[];
+  /** Which candidate URL answered with how many ids — shown by the Test panel. */
+  sources: Array<{ url: string; count: number }>;
   error?: string;
 }
 
+const PROBE_BUDGET_MS = 15_000;
+const PROBE_PAGE_LIMIT = 6;
+
+async function fetchModelPage(url: string, headers: Record<string, string>) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(url, { method: "GET", headers, signal: controller.signal });
+    const body = response.ok ? await response.json().catch(() => null) : null;
+    return { status: response.status, ok: response.ok, body };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+export interface ProbeTarget {
+  providerName: string;
+  baseUrl: string;
+  apiKey: string | null;
+}
+
+export async function probeModelList(target: ProbeTarget): Promise<ModelProbe> {
+  const urls = modelListUrls(target.providerName, target.baseUrl);
+  const apiKey = target.apiKey;
+
+  const models: string[] = [];
+  const sources: Array<{ url: string; count: number }> = [];
+  const deadline = Date.now() + PROBE_BUDGET_MS;
+  let reachable = false;
+  let status: number | undefined;
+  let error: string | undefined;
+
+  outer: for (const url of urls) {
+    for (const headers of authHeaderVariants(target.providerName, apiKey)) {
+      if (Date.now() > deadline) break outer;
+      let pageUrl: string | null = url;
+      let count = 0;
+      for (let page = 0; pageUrl && page < PROBE_PAGE_LIMIT; page += 1) {
+        if (Date.now() > deadline) break;
+        let result: Awaited<ReturnType<typeof fetchModelPage>>;
+        try {
+          result = await fetchModelPage(pageUrl, headers);
+        } catch (err) {
+          if (!reachable) error = err instanceof Error ? err.message : "Connection failed";
+          break;
+        }
+        reachable = true;
+        status = result.status;
+        if (!result.ok) break;
+        const ids = extractModelIds(result.body);
+        for (const id of ids) if (!models.includes(id)) models.push(id);
+        count += ids.length;
+        pageUrl = nextPageUrl(pageUrl, result.body);
+      }
+      if (count > 0) sources.push({ url, count });
+    }
+  }
+
+  models.sort((a, b) => a.localeCompare(b));
+  const best = sources.reduce<{ url: string; count: number } | undefined>(
+    (acc, source) => (!acc || source.count > acc.count ? source : acc),
+    undefined
+  );
+  return {
+    reachable,
+    status,
+    url: best?.url ?? urls[0] ?? "",
+    models,
+    sources,
+    error: reachable ? undefined : error ?? "Connection failed",
+  };
+}
+
 async function probeProviderModels(row: typeof aiProviders.$inferSelect): Promise<ModelProbe> {
-  const url = normalizeProviderBaseUrl(row.providerName, row.baseUrl).replace(/\/$/, "") + "/models";
   let apiKey: string | null = null;
   if (row.apiKeyEncrypted) {
     try {
@@ -191,34 +329,7 @@ async function probeProviderModels(row: typeof aiProviders.$inferSelect): Promis
       apiKey = null;
     }
   }
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8000);
-  try {
-    const response = await fetch(url, {
-      method: "GET",
-      headers: providerHeaders(row.providerName, apiKey),
-      signal: controller.signal,
-    });
-    // Any HTTP response means the server is reachable — only network failures are "unreachable"
-    let models: string[] = [];
-    if (response.ok) {
-      try {
-        models = extractModelIds(await response.json());
-      } catch {
-        models = [];
-      }
-    }
-    return { reachable: true, status: response.status, url, models };
-  } catch (err: unknown) {
-    return {
-      reachable: false,
-      url,
-      models: [],
-      error: err instanceof Error ? err.message : "Connection failed",
-    };
-  } finally {
-    clearTimeout(timeout);
-  }
+  return probeModelList({ providerName: row.providerName, baseUrl: row.baseUrl, apiKey });
 }
 
 router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
@@ -246,6 +357,7 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
     status: probe.status,
     url: probe.url,
     models: probe.models,
+    sources: probe.sources,
     modelCount: probe.models.length,
   });
 });
