@@ -389,7 +389,10 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
           <p className="kg-mono text-[10px] text-[var(--kg-faint)]">
             default model <span className="text-[var(--kg-muted)]">{provider.defaultModel}</span>
             {" · "}
-            {provider.models.length} model{provider.models.length === 1 ? "" : "s"}
+            {(() => {
+              const count = provider.models.length || slot.models.length;
+              return `${count} model${count === 1 ? "" : "s"}`;
+            })()}
           </p>
         )}
       </div>
