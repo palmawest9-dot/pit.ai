@@ -638,7 +638,7 @@ export default function KeysPage() {
         </header>
 
         <div className="mt-8 space-y-3">
-          <p className="kg-eyebrow">Bring your own key</p>
+          <p className="kg-eyebrow">Bring your own API key</p>
           <h1 className="text-[clamp(1.7rem,4.6vw,2.4rem)] font-semibold leading-[1.1] tracking-[-0.03em] text-white">
             Your keys, your models.
           </h1>
@@ -655,9 +655,11 @@ export default function KeysPage() {
             AES-256-GCM at rest
           </p>
           <p className="kg-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
-            {providers.isSuccess
-              ? `${configuredCount}/${SLOTS.length} providers configured`
-              : "Reading keyring…"}
+            {!me.isSuccess
+              ? "Owner sign-in required"
+              : providers.isSuccess
+                ? `${configuredCount}/${SLOTS.length} providers configured`
+                : "Reading keyring…"}
           </p>
           <p className="kg-mono ml-auto text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
             never exposed to the browser
@@ -681,7 +683,7 @@ export default function KeysPage() {
                   </h2>
                   <p className="max-w-[52ch] text-[13px] leading-relaxed text-[var(--kg-muted)]">
                     {needsSignIn
-                      ? "Provider keys belong to the workspace owner. Sign in with the owner account to add or rotate them."
+                      ? "Provider API keys belong to the workspace owner. Sign in with the owner account to add or rotate them."
                       : `This account cannot manage keys: ${denial}. Ask the workspace owner to grant access, then reload.`}
                   </p>
                   <ul
