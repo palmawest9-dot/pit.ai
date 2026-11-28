@@ -8,6 +8,7 @@ import { anthropic as anthropicClientFromPkg } from "@workspace/integrations-ant
 import { openai as openaiReplitClientFromPkg } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClientFromPkg } from "@workspace/integrations-gemini-ai";
 import { decryptKey } from "../../lib/crypto.js";
+import { normalizeProviderBaseUrl } from "../../lib/provider-url.js";
 import { getMemory, buildMemoryPrefix, fireAndForgetMemoryUpdate } from "../../services/memory-service.js";
 import {
   CreateAnthropicConversationBody,
@@ -430,7 +431,7 @@ router.post(
     // Stream from any OpenAI-compatible provider using its stored base URL and decrypted key
     const streamFromProvider = async (provider: typeof aiProviders.$inferSelect) => {
       const apiKey = decryptKey(provider.apiKeyEncrypted!);
-      const client = new OpenAI({ baseURL: provider.baseUrl, apiKey });
+      const client = new OpenAI({ baseURL: normalizeProviderBaseUrl(provider.providerName, provider.baseUrl), apiKey });
       const oaiMessages = buildOaiMessages();
       const stream = await client.chat.completions.create(
         { model: activeModel, max_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },

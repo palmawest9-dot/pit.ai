@@ -25,6 +25,23 @@ function encryptKey(plaintext: string): string {
 }
 
 // ── Provider definitions ──────────────────────────────────────────────────
+/*
+ * The seed used to copy AI_INTEGRATIONS_*_BASE_URL straight into the row. When
+ * that env var still points at the old local model proxy (localhost:1106) the
+ * seeded row is dead in production, so loopback values fall back to the public
+ * API. Re-running the seed rewrites existing rows (base_url included).
+ */
+function resolveBaseUrl(envValue: string | undefined, publicDefault: string): string {
+  if (!envValue) return publicDefault;
+  try {
+    const { hostname } = new URL(envValue);
+    if (["localhost", "127.0.0.1", "0.0.0.0", "::1", "[::1]"].includes(hostname)) return publicDefault;
+  } catch {
+    return publicDefault;
+  }
+  return envValue.replace(/\/$/, "");
+}
+
 interface ProviderSeed {
   providerName: string;
   label: string;
@@ -56,8 +73,7 @@ const PROVIDERS: ProviderSeed[] = [
   {
     providerName: "openai",
     label: "OpenAI (GPT)",
-    baseUrl:
-      (process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ?? "https://api.openai.com/v1").replace(/\/$/, ""),
+    baseUrl: resolveBaseUrl(process.env.AI_INTEGRATIONS_OPENAI_BASE_URL, "https://api.openai.com/v1"),
     apiKeyEnvVar: "AI_INTEGRATIONS_OPENAI_API_KEY",
     defaultModel: "gpt-4o",
     models: [
@@ -75,8 +91,10 @@ const PROVIDERS: ProviderSeed[] = [
   {
     providerName: "gemini",
     label: "Google Gemini",
-    baseUrl:
-      (process.env.AI_INTEGRATIONS_GEMINI_BASE_URL ?? "https://generativelanguage.googleapis.com/v1beta/openai").replace(/\/$/, ""),
+    baseUrl: resolveBaseUrl(
+      process.env.AI_INTEGRATIONS_GEMINI_BASE_URL,
+      "https://generativelanguage.googleapis.com/v1beta/openai",
+    ),
     apiKeyEnvVar: "AI_INTEGRATIONS_GEMINI_API_KEY",
     defaultModel: "google/gemini-2.5-flash",
     models: [

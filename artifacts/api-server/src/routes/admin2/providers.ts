@@ -5,6 +5,7 @@ import { db, aiProviders } from "@workspace/db";
 import { requireAdmin } from "../../middlewares/require-admin";
 import { logAudit } from "../../lib/audit";
 import { encryptKey, decryptKey, maskKey } from "../../lib/crypto";
+import { normalizeProviderBaseUrl } from "../../lib/provider-url";
 
 const router = Router();
 
@@ -33,7 +34,7 @@ function safeProvider(row: typeof aiProviders.$inferSelect, includeDecrypted = f
       maskedKey = "****";
     }
   }
-  return { ...rest, apiKeyMasked: maskedKey };
+  return { ...rest, baseUrl: normalizeProviderBaseUrl(row.providerName, row.baseUrl), apiKeyMasked: maskedKey };
 }
 
 // GET /api/admin2/providers
@@ -130,7 +131,7 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
     }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
-    const testUrl = row.baseUrl.replace(/\/$/, "") + "/models";
+    const testUrl = normalizeProviderBaseUrl(row.providerName, row.baseUrl).replace(/\/$/, "") + "/models";
     const response = await fetch(testUrl, {
       method: "GET",
       headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},

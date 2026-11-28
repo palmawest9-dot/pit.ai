@@ -5,6 +5,7 @@ import { db, aiProviders, chatbotsConfig } from "@workspace/db";
 import { requireAdmin } from "../../middlewares/require-admin";
 import { decryptKey } from "../../lib/crypto";
 import { logAudit } from "../../lib/audit";
+import { normalizeProviderBaseUrl } from "../../lib/provider-url";
 
 const router = Router();
 
@@ -79,7 +80,7 @@ router.post("/", requireAdmin("editor"), async (req, res) => {
     if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
     messages.push({ role: "user", content: prompt });
 
-    const endpoint = provider.baseUrl.replace(/\/$/, "") + "/chat/completions";
+    const endpoint = normalizeProviderBaseUrl(provider.providerName, provider.baseUrl).replace(/\/$/, "") + "/chat/completions";
     const response = await fetch(endpoint, {
       method: "POST",
       headers: {
