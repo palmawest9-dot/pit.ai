@@ -26,12 +26,6 @@ import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuthModal } from "@/lib/auth-modal-context";
 import { useAuth } from "@/lib/auth-context";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
 
 const MODELS = [
   {
@@ -661,6 +655,15 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
 
   const selectedModel = MODELS.find((m) => m.id === welcomeModel) ?? DEFAULT_MODEL;
 
+  useEffect(() => {
+    if (!modelMenuOpen || !isMobile) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setModelMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [modelMenuOpen, isMobile]);
+
   // Pre-fill the input from a `?prompt=…` query param (e.g. the
   // "Send to Chat" button in the prompt library). We read it once on
   // mount, strip it from the URL so refreshing won't re-fill, then
@@ -806,7 +809,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
 
       <div
         aria-hidden={modelMenuOpen && isMobile ? true : undefined}
-        className={`relative z-10 mx-auto flex w-full max-w-[720px] flex-1 flex-col justify-center gap-7 px-4 pb-16 pt-4 sm:px-6 ${
+        className={`relative z-10 mx-auto flex w-full min-h-0 max-w-[720px] flex-1 flex-col gap-7 overflow-y-auto px-4 pb-16 pt-4 [justify-content:safe_center] sm:px-6 ${
           modelMenuOpen && isMobile ? "invisible" : ""
         }`}
       >
@@ -821,7 +824,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           </h1>
           <p className="max-w-[52ch] text-[14px] leading-relaxed text-[var(--kg-muted)] sm:text-[15px]">
             One chat window, three providers, zero metering surprises. Keys stay
-            masked on your server; the model rail above the transcript always
+            masked on your server; the switcher above the transcript always
             tells you what is answering.
           </p>
         </div>
@@ -846,43 +849,6 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
               />
             </div>
           )}
-
-          {/* Mobile: bottom sheet picker */}
-          <Sheet open={modelMenuOpen && isMobile} onOpenChange={(open) => !open && setModelMenuOpen(false)}>
-            <SheetContent
-              side="bottom"
-              className="border-0 bg-[var(--kg-surface)] p-0 focus:outline-none"
-              style={{
-                borderTop: "1px solid var(--kg-line-strong)",
-                borderRadius: "12px 12px 0 0",
-                paddingBottom: "env(safe-area-inset-bottom, 16px)",
-                boxShadow: "var(--kg-shadow-2)",
-              }}
-            >
-              <div className="flex items-center justify-between px-4 pt-3 pb-2">
-                <SheetTitle className="kg-eyebrow text-left">
-                  Choose model
-                </SheetTitle>
-                <span className="kg-mono text-[10px] text-[var(--kg-faint)]">
-                  {selectedModel.shortLabel}
-                </span>
-              </div>
-              <div className="max-h-[52dvh] overflow-y-auto overscroll-contain px-3 pb-3">
-                <ModelPicker
-                  models={MODELS}
-                  currentModelId={welcomeModel}
-                  onSelect={(id) => {
-                    setWelcomeModel(id);
-                    setModelMenuOpen(false);
-                  }}
-                  onManageKeys={() => {
-                    setModelMenuOpen(false);
-                    setLocation("/keys");
-                  }}
-                />
-              </div>
-            </SheetContent>
-          </Sheet>
 
           <div className="group/composer relative w-full">
             <div className="overflow-hidden rounded-[var(--kg-radius)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface)] shadow-[0_1px_0_rgba(255,255,255,0.04)_inset] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--kg-accent-line)] focus-within:shadow-[0_0_0_3px_var(--kg-accent-soft)]">
@@ -1002,6 +968,55 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           </div>
         </div>
       </div>
+
+      {/* Mobile: bottom sheet picker — a sibling of the content column, rendered
+          in place (no portal) so it stays visible while the column behind it is
+          hidden. */}
+      {modelMenuOpen && isMobile && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Choose model"
+        >
+          <button
+            type="button"
+            aria-label="Close model picker"
+            onClick={() => setModelMenuOpen(false)}
+            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+          />
+          <div
+            className="kg-enter relative w-full border-0 bg-[var(--kg-surface)]"
+            style={{
+              borderTop: "1px solid var(--kg-line-strong)",
+              borderRadius: "12px 12px 0 0",
+              paddingBottom: "env(safe-area-inset-bottom, 16px)",
+              boxShadow: "var(--kg-shadow-2)",
+            }}
+          >
+            <div className="flex items-center justify-between px-4 pt-3 pb-2">
+              <p className="kg-eyebrow">Choose model</p>
+              <span className="kg-mono text-[10px] text-[var(--kg-faint)]">
+                {selectedModel.shortLabel}
+              </span>
+            </div>
+            <div className="max-h-[52dvh] overflow-y-auto overscroll-contain px-3 pb-3">
+              <ModelPicker
+                models={MODELS}
+                currentModelId={welcomeModel}
+                onSelect={(id) => {
+                  setWelcomeModel(id);
+                  setModelMenuOpen(false);
+                }}
+                onManageKeys={() => {
+                  setModelMenuOpen(false);
+                  setLocation("/keys");
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
@@ -1363,37 +1378,49 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
       )}
 
       {/* ── Mobile bottom sheet model picker ── */}
-      <Sheet open={modelMenuOpen && isMobile} onOpenChange={(open) => !open && setModelMenuOpen(false)}>
-        <SheetContent
-          side="bottom"
-          className="p-0 border-0 focus:outline-none"
-          style={{
-            background: "var(--kg-surface)",
-            borderTop: "1px solid var(--kg-line-strong)",
-            borderRadius: "12px 12px 0 0",
-            boxShadow: "var(--kg-shadow-2)",
-            paddingBottom: "env(safe-area-inset-bottom, 16px)",
-          }}
+      {modelMenuOpen && isMobile && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Switch model"
         >
-          <div className="flex items-center justify-between px-4 pt-3 pb-2">
-            <SheetTitle className="kg-eyebrow text-left">Switch model</SheetTitle>
-            <span className="kg-mono text-[10px] text-[var(--kg-faint)]">
-              {currentModel.shortLabel}
-            </span>
+          <button
+            type="button"
+            aria-label="Close model picker"
+            onClick={() => setModelMenuOpen(false)}
+            className="absolute inset-0 bg-black/70 backdrop-blur-sm"
+          />
+          <div
+            className="kg-enter relative w-full"
+            style={{
+              background: "var(--kg-surface)",
+              borderTop: "1px solid var(--kg-line-strong)",
+              borderRadius: "12px 12px 0 0",
+              boxShadow: "var(--kg-shadow-2)",
+              paddingBottom: "env(safe-area-inset-bottom, 16px)",
+            }}
+          >
+            <div className="flex items-center justify-between px-4 pt-3 pb-2">
+              <p className="kg-eyebrow">Switch model</p>
+              <span className="kg-mono text-[10px] text-[var(--kg-faint)]">
+                {currentModel.shortLabel}
+              </span>
+            </div>
+            <div className="max-h-[52dvh] overflow-y-auto overscroll-contain px-3 pb-3">
+              <ModelPicker
+                models={MODELS}
+                currentModelId={currentModel.id}
+                onSelect={handleModelChange}
+                onManageKeys={() => {
+                  setModelMenuOpen(false);
+                  setLocation("/keys");
+                }}
+              />
+            </div>
           </div>
-          <div className="px-3 pb-3">
-            <ModelPicker
-              models={MODELS}
-              currentModelId={currentModel.id}
-              onSelect={handleModelChange}
-              onManageKeys={() => {
-                setModelMenuOpen(false);
-                setLocation("/keys");
-              }}
-            />
-          </div>
-        </SheetContent>
-      </Sheet>
+        </div>
+      )}
 
       {/* ── Messages ── */}
       <div className="relative flex-1 min-h-0">

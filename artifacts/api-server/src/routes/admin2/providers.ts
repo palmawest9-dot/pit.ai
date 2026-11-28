@@ -119,6 +119,40 @@ router.delete("/:id", requireAdmin("superadmin"), async (req, res) => {
 });
 
 // POST /api/admin2/providers/:id/test
+//
+// Probes `<baseUrl>/models` with the provider's own auth scheme, so the keyring
+// can report how many models the key actually unlocks.
+function providerHeaders(providerName: string, apiKey: string | null): Record<string, string> {
+  if (!apiKey) return {};
+  if (providerName === "anthropic") {
+    return { "x-api-key": apiKey, "anthropic-version": "2023-06-01" };
+  }
+  return { Authorization: `Bearer ${apiKey}` };
+}
+
+export function extractModelIds(body: unknown): string[] {
+  if (!body || typeof body !== "object") return [];
+  const record = body as { data?: unknown; models?: unknown };
+  const ids: string[] = [];
+  const push = (raw: unknown) => {
+    if (typeof raw !== "string" || raw.length === 0) return;
+    const id = raw.replace(/^models\//, "");
+    if (!ids.includes(id)) ids.push(id);
+  };
+  if (Array.isArray(record.data)) {
+    for (const entry of record.data) {
+      push((entry as { id?: unknown })?.id);
+    }
+  }
+  if (Array.isArray(record.models)) {
+    for (const entry of record.models) {
+      const item = entry as { id?: unknown; name?: unknown };
+      push(item?.id ?? item?.name);
+    }
+  }
+  return ids.sort((a, b) => a.localeCompare(b));
+}
+
 router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -134,21 +168,29 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
     const testUrl = normalizeProviderBaseUrl(row.providerName, row.baseUrl).replace(/\/$/, "") + "/models";
     const response = await fetch(testUrl, {
       method: "GET",
-      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {},
+      headers: providerHeaders(row.providerName, apiKey),
       signal: controller.signal,
     });
     clearTimeout(timeout);
     // Any HTTP response means the server is reachable — only network failures are "unreachable"
     const reachable = true;
+    let models: string[] = [];
+    if (response.ok) {
+      try {
+        models = extractModelIds(await response.json());
+      } catch {
+        models = [];
+      }
+    }
     await logAudit({
       adminUserId: req.adminUserId ?? null,
       action: "test_connection",
       entityType: "ai_provider",
       entityId: row.id,
-      metadata: { status: response.status, ok: reachable },
+      metadata: { status: response.status, ok: reachable, modelCount: models.length },
       req,
     });
-    res.json({ ok: reachable, status: response.status, url: testUrl });
+    res.json({ ok: reachable, status: response.status, url: testUrl, models, modelCount: models.length });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Connection failed";
     await logAudit({

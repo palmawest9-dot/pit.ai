@@ -11,6 +11,7 @@ import {
   Lock,
   Pause,
   Play,
+  Plus,
   RefreshCw,
   ShieldAlert,
   Zap,
@@ -92,7 +93,7 @@ function findBySlot(providers: Provider[], slot: KeySlot) {
 type TestState =
   | { status: "idle" }
   | { status: "testing" }
-  | { status: "ok"; message: string }
+  | { status: "ok"; message: string; models: string[] }
   | { status: "fail"; message: string };
 
 function StatusChip({ provider }: { provider?: Provider }) {
@@ -181,13 +182,41 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
     onSuccess: (r) =>
       setTestState(
         r.ok
-          ? { status: "ok", message: r.status ? `Reachable · HTTP ${r.status}` : "Reachable" }
+          ? {
+              status: "ok",
+              message: r.status ? `Reachable · HTTP ${r.status}` : "Reachable",
+              models: r.models ?? [],
+            }
           : { status: "fail", message: r.error ?? `HTTP ${r.status ?? "error"}` }
       ),
     onError: (e) =>
       setTestState({
         status: "fail",
         message: e instanceof Error ? e.message : "Test failed",
+      }),
+  });
+
+  const addAll = useMutation({
+    mutationFn: (models: string[]) => {
+      const current = provider?.models ?? [];
+      const merged = [...current];
+      for (const id of models) if (!merged.includes(id)) merged.push(id);
+      const defaultModel =
+        provider?.defaultModel && merged.includes(provider.defaultModel)
+          ? provider.defaultModel
+          : (models[0] ?? provider?.defaultModel ?? slot.defaultModel);
+      return adminApi.providers.update(provider!.id, { models: merged, defaultModel });
+    },
+    onSuccess: async () => {
+      await refresh();
+      setTestState((prev) =>
+        prev.status === "ok" ? { ...prev, message: `${prev.message} · models saved` } : prev
+      );
+    },
+    onError: (e) =>
+      setTestState({
+        status: "fail",
+        message: e instanceof Error ? e.message : "Could not save the models",
       }),
   });
 
@@ -204,6 +233,14 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
 
   const masked = provider?.apiKeyMasked ?? null;
   const configured = Boolean(provider);
+
+  // Models the test found that the provider row does not store yet, so
+  // "Add all" says how much it will actually change.
+  const savedModels = provider?.models ?? [];
+  const pendingModels =
+    testState.status === "ok"
+      ? testState.models.filter((id) => !savedModels.includes(id))
+      : [];
 
   return (
     <section
@@ -337,6 +374,7 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                 type="button"
                 onClick={() => runTest.mutate()}
                 disabled={!provider.isActive || testState.status === "testing"}
+                data-testid={`button-test-${slot.key}`}
                 className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
               >
                 {testState.status === "testing" ? (
@@ -367,22 +405,76 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
         </div>
 
         {testState.status !== "idle" && testState.status !== "testing" && (
-          <p
-            role="status"
-            className={cn(
-              "kg-mono flex items-center gap-1.5 text-[10.5px]",
-              testState.status === "ok" ? "text-[var(--kg-accent)]" : "text-[var(--kg-danger)]"
-            )}
-          >
-            <span
+          <div className="space-y-2">
+            <p
+              role="status"
               className={cn(
-                "h-1 w-1 rounded-full",
-                testState.status === "ok" ? "bg-[var(--kg-accent)]" : "bg-[var(--kg-danger)]"
+                "kg-mono flex items-center gap-1.5 text-[10.5px]",
+                testState.status === "ok" ? "text-[var(--kg-accent)]" : "text-[var(--kg-danger)]"
               )}
-              aria-hidden
-            />
-            {testState.message}
-          </p>
+            >
+              <span
+                className={cn(
+                  "h-1 w-1 rounded-full",
+                  testState.status === "ok" ? "bg-[var(--kg-accent)]" : "bg-[var(--kg-danger)]"
+                )}
+                aria-hidden
+              />
+              {testState.message}
+            </p>
+
+            {testState.status === "ok" && testState.models.length > 0 && (
+              <div className="rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] bg-[var(--kg-surface-2)] p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p
+                    className="kg-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kg-muted)]"
+                    data-testid={`test-model-count-${slot.key}`}
+                  >
+                    {testState.models.length} model
+                    {testState.models.length === 1 ? "" : "s"} on this key
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => addAll.mutate(pendingModels)}
+                    disabled={addAll.isPending || pendingModels.length === 0}
+                    data-testid={`button-add-all-${slot.key}`}
+                    className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
+                  >
+                    {addAll.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                    ) : pendingModels.length === 0 ? (
+                      <Check className="h-3.5 w-3.5" aria-hidden />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" aria-hidden />
+                    )}
+                    {pendingModels.length === 0 ? "All added" : "Add all"}
+                  </button>
+                </div>
+                <ul className="mt-2 flex max-h-36 flex-wrap gap-1 overflow-y-auto">
+                  {testState.models.map((modelId) => (
+                    <li
+                      key={modelId}
+                      title={savedModels.includes(modelId) ? "Saved on this key" : "Not saved yet"}
+                      className={cn(
+                        "kg-mono max-w-full truncate rounded-[3px] border px-1.5 py-0.5 text-[10px]",
+                        savedModels.includes(modelId)
+                          ? "border-[var(--kg-accent)]/35 text-[var(--kg-text)]"
+                          : "border-[var(--kg-line)] text-[var(--kg-muted)]"
+                      )}
+                    >
+                      {modelId}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {testState.status === "ok" && testState.models.length === 0 && (
+              <p className="kg-mono text-[10px] text-[var(--kg-faint)]">
+                No models returned — the key may be missing list permission.
+              </p>
+            )}
+          </div>
         )}
 
         {provider && (
@@ -562,8 +654,8 @@ export default function KeysPage() {
 
         {providers.isSuccess && configuredCount === 0 && (
           <p className="mt-4 text-[12.5px] leading-relaxed text-[var(--kg-muted)]">
-            No provider has a key yet. Add one above — the matching models appear
-            in the chat's model rail right away.
+            No provider has a key yet. Add one above, then hit Test to pull its
+            live model list and save it in one click.
           </p>
         )}
 

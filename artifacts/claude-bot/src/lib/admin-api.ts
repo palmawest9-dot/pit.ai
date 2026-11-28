@@ -107,7 +107,11 @@ export const adminApi = {
     update: (id: number, body: Partial<Provider> & { apiKey?: string }) =>
       request<Provider>(`/providers/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
     delete: (id: number) => request<void>(`/providers/${id}`, { method: "DELETE" }),
-    test: (id: number) => request<{ ok: boolean; status?: number; error?: string }>(`/providers/${id}/test`, { method: "POST" }),
+    test: (id: number) =>
+      request<{ ok: boolean; status?: number; error?: string; models?: string[]; modelCount?: number }>(
+        `/providers/${id}/test`,
+        { method: "POST" }
+      ),
     rotate: (id: number, newApiKey: string) =>
       request<{ ok: boolean; apiKeyMasked: string }>(`/providers/${id}/rotate`, {
         method: "POST", body: JSON.stringify({ newApiKey }),
