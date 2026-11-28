@@ -93,15 +93,7 @@ export const UpdateAnthropicConversationParams = zod.object({
 });
 
 export const UpdateAnthropicConversationBody = zod.object({
-  model: zod.enum([
-    "openai/gpt-4o",
-    "openai/gpt-oss-120b:free",
-    "google/gemini-2.5-flash",
-    "minimax/minimax-m2.5:free",
-    "claude-sonnet-4-6",
-    "claude-haiku-4-5",
-    "claude-opus-4-6",
-  ]),
+  model: zod.string().min(1).max(200),
 });
 
 export const UpdateAnthropicConversationResponse = zod.object({

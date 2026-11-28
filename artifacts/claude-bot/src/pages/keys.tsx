@@ -128,6 +128,11 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
   const [reveal, setReveal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testState, setTestState] = useState<TestState>({ status: "idle" });
+  const [autoState, setAutoState] = useState<
+    | { status: "idle" }
+    | { status: "added"; count: number; added: number }
+    | { status: "kept"; detail: string }
+  >({ status: "idle" });
 
   const inputId = `key-${slot.key}`;
 
@@ -136,29 +141,51 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
 
   const save = useMutation({
     mutationFn: async (apiKey: string) => {
-      if (!provider) {
-        return adminApi.providers.create({
-          providerName: slot.key,
-          label: slot.name,
-          baseUrl: slot.baseUrl,
-          defaultModel: slot.defaultModel,
-          models: slot.models,
-          isActive: true,
-          notes: "",
-          apiKey,
-        });
+      const saved = !provider
+        ? await adminApi.providers.create({
+            providerName: slot.key,
+            label: slot.name,
+            baseUrl: slot.baseUrl,
+            defaultModel: slot.defaultModel,
+            models: slot.models,
+            isActive: true,
+            notes: "",
+            apiKey,
+          })
+        : await (async () => {
+            if (provider.isActive === false) {
+              await adminApi.providers.toggle(provider.id);
+            }
+            await adminApi.providers.rotate(provider.id, apiKey);
+            return provider;
+          })();
+      // The key is saved at this point. Discovery is best effort: any failure
+      // keeps the seeded models and shows a note, and never undoes the save.
+      try {
+        const discovery = await adminApi.providers.discover(saved.id);
+        return { saved, discovery };
+      } catch (e) {
+        return {
+          saved,
+          discovery: {
+            ok: false,
+            models: [],
+            modelCount: 0,
+            added: [],
+            saved: saved.models,
+            error: e instanceof Error ? e.message : "Could not list models",
+          },
+        };
       }
-      if (provider.isActive === false) {
-        await adminApi.providers.toggle(provider.id);
-      }
-      await adminApi.providers.rotate(provider.id, apiKey);
-      return provider;
     },
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       setDraft("");
       setReveal(false);
       setEditing(false);
       setTestState({ status: "idle" });
+      setAutoState(result.discovery.ok
+        ? { status: "added", count: result.discovery.modelCount, added: result.discovery.added.length }
+        : { status: "kept", detail: result.discovery.error ?? "Model list unavailable" });
       await refresh();
     },
     onError: (e) => {
@@ -273,6 +300,27 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
       </div>
 
       <div className="space-y-3 px-4 py-3">
+        {autoState.status !== "idle" && (
+          <p
+            role="status"
+            data-testid={`autodiscover-${slot.key}`}
+            className={cn(
+              "kg-mono flex items-start gap-1.5 text-[10.5px] leading-relaxed",
+              autoState.status === "added" ? "text-[var(--kg-accent)]" : "text-[var(--kg-muted)]"
+            )}
+          >
+            <span
+              className={cn(
+                "mt-1.5 h-1 w-1 shrink-0 rounded-full",
+                autoState.status === "added" ? "bg-[var(--kg-accent)]" : "bg-[var(--kg-warn)]"
+              )}
+              aria-hidden
+            />
+            {autoState.status === "added"
+              ? `${autoState.count} model${autoState.count === 1 ? "" : "s"} on this key · ${autoState.added} added to the picker`
+              : `Key saved · ${autoState.detail}. Seeded models kept.`}
+          </p>
+        )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--kg-faint)]" aria-hidden />

@@ -43,6 +43,14 @@ export interface Chatbot {
   updatedAt: string;
 }
 
+export interface ProviderModelFeed {
+  id: number;
+  providerName: string;
+  label: string;
+  models: string[];
+  defaultModel: string;
+}
+
 export interface AdminUser {
   id: number;
   userId: number;
@@ -112,6 +120,18 @@ export const adminApi = {
         `/providers/${id}/test`,
         { method: "POST" }
       ),
+    discover: (id: number) =>
+      request<{
+        ok: boolean;
+        status?: number;
+        error?: string;
+        models: string[];
+        modelCount: number;
+        added: string[];
+        saved: string[];
+      }>(`/providers/${id}/discover`, { method: "POST" }),
+    models: () =>
+      request<ProviderModelFeed[]>("/providers/models"),
     rotate: (id: number, newApiKey: string) =>
       request<{ ok: boolean; apiKeyMasked: string }>(`/providers/${id}/rotate`, {
         method: "POST", body: JSON.stringify({ newApiKey }),

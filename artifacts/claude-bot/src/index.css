@@ -237,6 +237,7 @@ textarea { resize: none; field-sizing: content; }
   --kg-surface-2: #171b21;
   --kg-line: rgba(236, 238, 241, 0.08);
   --kg-line-strong: rgba(236, 238, 241, 0.16);
+  --kg-glass-line: rgba(236, 238, 241, 0.14);
   --kg-text: #eceef1;
   --kg-muted: #939aa4;
   --kg-faint: #7d848e;
@@ -342,6 +343,36 @@ textarea { resize: none; field-sizing: content; }
   to   { opacity: 1; transform: translateY(0); }
 }
 .kg-enter { animation: kg-rise 220ms var(--kg-ease) both; }
+
+/* Floating glass surfaces — model rail panel over the chat */
+.kg-glass {
+  background: linear-gradient(
+    180deg,
+    rgba(26, 30, 37, 0.72) 0%,
+    rgba(13, 15, 18, 0.64) 100%
+  );
+  border: 1px solid var(--kg-glass-line);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(22px) saturate(150%);
+  box-shadow:
+    0 28px 64px -28px rgba(0, 0, 0, 0.95),
+    0 1px 0 rgba(255, 255, 255, 0.06) inset;
+}
+
+.kg-glass-head {
+  background: rgba(18, 21, 26, 0.55);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+@supports not ((backdrop-filter: blur(2px)) or (-webkit-backdrop-filter: blur(2px))) {
+  .kg-glass {
+    background: var(--kg-surface);
+  }
+  .kg-glass-head {
+    background: var(--kg-surface);
+  }
+}
 
 @keyframes kg-live {
   0%, 100% { opacity: 1; }

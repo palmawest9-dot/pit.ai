@@ -5,7 +5,8 @@ import {
   Paperclip, TrendingUp, PenLine, GraduationCap, Code2, Coffee, Mic, Asterisk, Square, CircleStop,
   Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Bookmark, KeyRound,
 } from "lucide-react";
-import { ModelPicker, providerLabel } from "@/components/model-picker";
+import { ModelPicker, providerLabel, type ModelOption } from "@/components/model-picker";
+import { useAvailableModels } from "@/lib/provider-models";
 import { useLocation } from "wouter";
 import {
   useGetAnthropicConversation,
@@ -318,7 +319,7 @@ const BADGE_LABELS: Record<ModelBadge, string> = {
   new: "new",
 };
 
-function getBadge(m: (typeof MODELS)[number] | undefined): ModelBadge | undefined {
+function getBadge(m: ModelOption | undefined): ModelBadge | undefined {
   const b = m && "badge" in m ? (m.badge as string) : undefined;
   return b && Object.prototype.hasOwnProperty.call(BADGE_LABELS, b)
     ? (b as ModelBadge)
@@ -331,7 +332,7 @@ function ModelRows({
   onSelect,
   rowMinHeight: _rowMinHeight = 54,
 }: {
-  models: typeof MODELS;
+  models: readonly ModelOption[];
   currentModelId: string;
   onSelect: (id: string) => void;
   rowMinHeight?: number;
@@ -645,6 +646,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
     return DEFAULT_MODEL.id;
   });
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const availableModels = useAvailableModels(MODELS);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const modelBtnRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -653,7 +655,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const createConversation = useCreateAnthropicConversation();
   const isMobile = useIsMobile();
 
-  const selectedModel = MODELS.find((m) => m.id === welcomeModel) ?? DEFAULT_MODEL;
+  const selectedModel = availableModels.find((m) => m.id === welcomeModel) ?? DEFAULT_MODEL;
 
   useEffect(() => {
     if (!modelMenuOpen || !isMobile) return;
@@ -839,7 +841,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
               className="kg-enter relative z-50 mb-2 w-[min(420px,100%)]"
             >
               <ModelPicker
-                models={MODELS}
+                models={availableModels}
                 currentModelId={welcomeModel}
                 onSelect={(id) => {
                   setWelcomeModel(id);
@@ -986,7 +988,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             className="absolute inset-0 bg-black/70 backdrop-blur-sm"
           />
           <div
-            className="kg-enter relative w-full border-0 bg-[var(--kg-surface)]"
+            className="kg-glass kg-enter relative w-full border-0"
             style={{
               borderTop: "1px solid var(--kg-line-strong)",
               borderRadius: "12px 12px 0 0",
@@ -1002,7 +1004,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
             </div>
             <div className="max-h-[52dvh] overflow-y-auto overscroll-contain px-3 pb-3">
               <ModelPicker
-                models={MODELS}
+                models={availableModels}
                 currentModelId={welcomeModel}
                 onSelect={(id) => {
                   setWelcomeModel(id);
@@ -1031,6 +1033,7 @@ interface ChatAreaProps {
 export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
   const [input, setInput] = useState("");
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const availableModels = useAvailableModels(MODELS);
   const [pendingModelId, setPendingModelId] = useState<string | null>(null);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -1275,7 +1278,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
   };
 
   const currentModel =
-    MODELS.find(
+    availableModels.find(
       (m) => m.id === (pendingModelId ?? conversation?.model ?? "claude-sonnet-4-6")
     ) ?? DEFAULT_MODEL;
 
@@ -1364,11 +1367,11 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
       {modelMenuOpen && !isMobile && (
         <div
           ref={dropdownPanelRef}
-          className="kg-enter relative max-h-[min(70vh,calc(100dvh-120px))] shrink-0 overflow-y-auto border-b border-[var(--kg-line)] bg-[var(--kg-bg-raise)] px-3 pb-3 pt-2"
+          className="kg-enter relative max-h-[min(70vh,calc(100dvh-120px))] shrink-0 overflow-y-auto border-b border-[var(--kg-line)] bg-transparent px-3 pb-3 pt-2"
         >
           <div className="mx-auto max-w-[440px]">
             <ModelPicker
-              models={MODELS}
+              models={availableModels}
               currentModelId={currentModel.id}
               onSelect={handleModelChange}
               onManageKeys={() => setLocation("/keys")}
@@ -1394,11 +1397,13 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
           <div
             className="kg-enter relative w-full"
             style={{
-              background: "var(--kg-surface)",
-              borderTop: "1px solid var(--kg-line-strong)",
+              background: "var(--kg-glass)",
+              borderTop: "1px solid var(--kg-glass-line)",
               borderRadius: "12px 12px 0 0",
               boxShadow: "var(--kg-shadow-2)",
               paddingBottom: "env(safe-area-inset-bottom, 16px)",
+              WebkitBackdropFilter: "blur(22px) saturate(150%)",
+              backdropFilter: "blur(22px) saturate(150%)",
             }}
           >
             <div className="flex items-center justify-between px-4 pt-3 pb-2">
@@ -1409,7 +1414,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
             </div>
             <div className="max-h-[52dvh] overflow-y-auto overscroll-contain px-3 pb-3">
               <ModelPicker
-                models={MODELS}
+                models={availableModels}
                 currentModelId={currentModel.id}
                 onSelect={handleModelChange}
                 onManageKeys={() => {

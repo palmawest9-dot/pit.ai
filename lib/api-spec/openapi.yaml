@@ -286,14 +286,9 @@ components:
       properties:
         model:
           type: string
-          enum:
-            - "openai/gpt-4o"
-            - "openai/gpt-oss-120b:free"
-            - "google/gemini-2.5-flash"
-            - "minimax/minimax-m2.5:free"
-            - "claude-sonnet-4-6"
-            - "claude-haiku-4-5"
-            - "claude-opus-4-6"
+          minLength: 1
+          maxLength: 200
+          description: Any model id the saved provider key unlocks
       required:
         - model
     AnthropicConversationWithMessages:

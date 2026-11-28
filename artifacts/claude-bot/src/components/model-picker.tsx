@@ -65,7 +65,7 @@ export function ModelPicker({
   }, [models]);
 
   return (
-    <div className="w-full overflow-hidden rounded-md border border-[var(--kg-line-strong)] bg-[var(--kg-surface)] shadow-[var(--kg-shadow-2)]">
+    <div className="kg-glass w-full overflow-hidden rounded-xl">
       <div className="flex items-center justify-between border-b border-[var(--kg-line)] px-3 py-1.5">
         <span className="kg-eyebrow">Model rail</span>
         {onManageKeys && (
@@ -90,7 +90,7 @@ export function ModelPicker({
               key={section.tag}
               className="border-b border-[var(--kg-line)] last:border-b-0"
             >
-              <div className="sticky top-0 z-10 flex items-center gap-2 bg-[var(--kg-surface)] px-3 py-1.5 max-md:static max-md:bg-transparent">
+              <div className="kg-glass-head sticky top-0 z-10 flex items-center gap-2 px-3 py-1.5 max-md:static max-md:bg-transparent max-md:backdrop-blur-none">
                 <span
                   className={cn(
                     "flex h-4 w-4 items-center justify-center rounded-[3px] border text-[9px] font-semibold",
@@ -131,7 +131,7 @@ export function ModelPicker({
                         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--kg-accent-line)]",
                         isActive
                           ? "bg-[var(--kg-accent-soft)]"
-                          : "hover:bg-[var(--kg-surface-2)]"
+                          : "hover:bg-[rgba(236,238,241,0.06)]"
                       )}
                     >
                       <span

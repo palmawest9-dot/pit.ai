@@ -43,6 +43,26 @@ router.get("/", requireAdmin("viewer"), async (_req, res) => {
   res.json(rows.map((r) => safeProvider(r)));
 });
 
+// GET /api/admin2/providers/models
+//
+// The model names this deployment currently offers, for the chat model picker.
+// No key material or base URL leaves the server. Registered before "/:id" so
+// Express does not read "models" as an id.
+router.get("/models", requireAdmin("viewer"), async (_req, res) => {
+  const rows = await db.select().from(aiProviders).orderBy(asc(aiProviders.createdAt));
+  res.json(
+    rows
+      .filter((r) => r.isActive && (r.models.length > 0 || r.apiKeyEncrypted))
+      .map((r) => ({
+        id: r.id,
+        providerName: r.providerName,
+        label: r.label,
+        models: r.models,
+        defaultModel: r.defaultModel,
+      }))
+  );
+});
+
 // GET /api/admin2/providers/:id
 router.get("/:id", requireAdmin("viewer"), async (req, res) => {
   const id = Number(req.params.id);
@@ -153,27 +173,33 @@ export function extractModelIds(body: unknown): string[] {
   return ids.sort((a, b) => a.localeCompare(b));
 }
 
-router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
-  const id = Number(req.params.id);
-  if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
-  const [row] = await db.select().from(aiProviders).where(eq(aiProviders.id, id));
-  if (!row) { res.status(404).json({ error: "Not found" }); return; }
-  try {
-    let apiKey: string | null = null;
-    if (row.apiKeyEncrypted) {
+interface ModelProbe {
+  reachable: boolean;
+  status?: number;
+  url: string;
+  models: string[];
+  error?: string;
+}
+
+async function probeProviderModels(row: typeof aiProviders.$inferSelect): Promise<ModelProbe> {
+  const url = normalizeProviderBaseUrl(row.providerName, row.baseUrl).replace(/\/$/, "") + "/models";
+  let apiKey: string | null = null;
+  if (row.apiKeyEncrypted) {
+    try {
       apiKey = decryptKey(row.apiKeyEncrypted);
+    } catch {
+      apiKey = null;
     }
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    const testUrl = normalizeProviderBaseUrl(row.providerName, row.baseUrl).replace(/\/$/, "") + "/models";
-    const response = await fetch(testUrl, {
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(url, {
       method: "GET",
       headers: providerHeaders(row.providerName, apiKey),
       signal: controller.signal,
     });
-    clearTimeout(timeout);
     // Any HTTP response means the server is reachable — only network failures are "unreachable"
-    const reachable = true;
     let models: string[] = [];
     if (response.ok) {
       try {
@@ -182,27 +208,124 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
         models = [];
       }
     }
+    return { reachable: true, status: response.status, url, models };
+  } catch (err: unknown) {
+    return {
+      reachable: false,
+      url,
+      models: [],
+      error: err instanceof Error ? err.message : "Connection failed",
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const [row] = await db.select().from(aiProviders).where(eq(aiProviders.id, id));
+  if (!row) { res.status(404).json({ error: "Not found" }); return; }
+  const probe = await probeProviderModels(row);
+  await logAudit({
+    adminUserId: req.adminUserId ?? null,
+    action: "test_connection",
+    entityType: "ai_provider",
+    entityId: row.id,
+    metadata: probe.reachable
+      ? { status: probe.status, ok: true, modelCount: probe.models.length }
+      : { ok: false, error: probe.error },
+    req,
+  });
+  if (!probe.reachable) {
+    res.json({ ok: false, error: probe.error });
+    return;
+  }
+  res.json({
+    ok: true,
+    status: probe.status,
+    url: probe.url,
+    models: probe.models,
+    modelCount: probe.models.length,
+  });
+});
+
+// POST /api/admin2/providers/:id/discover
+//
+// When a key is saved the client calls this straight away: it lists the models
+// the key unlocks through the provider's `/models` endpoint and merges them into
+// the stored list, so the chat model picker offers them without a manual test.
+// A failure never touches the saved key or the existing model list.
+router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
+  const [row] = await db.select().from(aiProviders).where(eq(aiProviders.id, id));
+  if (!row) { res.status(404).json({ error: "Not found" }); return; }
+
+  const probe = await probeProviderModels(row);
+  const found = probe.models;
+  if (found.length === 0) {
     await logAudit({
       adminUserId: req.adminUserId ?? null,
-      action: "test_connection",
+      action: "discover_models",
       entityType: "ai_provider",
       entityId: row.id,
-      metadata: { status: response.status, ok: reachable, modelCount: models.length },
+      metadata: probe.reachable
+        ? { ok: false, status: probe.status, modelCount: 0, kept: row.models.length }
+        : { ok: false, error: probe.error, kept: row.models.length },
       req,
     });
-    res.json({ ok: reachable, status: response.status, url: testUrl, models, modelCount: models.length });
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Connection failed";
-    await logAudit({
-      adminUserId: req.adminUserId ?? null,
-      action: "test_connection",
-      entityType: "ai_provider",
-      entityId: id,
-      metadata: { ok: false, error: msg },
-      req,
+    res.json({
+      ok: false,
+      status: probe.status,
+      error: probe.reachable
+        ? `The provider answered HTTP ${probe.status ?? "?"} without a model list`
+        : probe.error ?? "Provider unreachable",
+      models: [],
+      modelCount: 0,
+      added: [],
+      saved: row.models,
     });
-    res.json({ ok: false, error: msg });
+    return;
   }
+
+  const merged = [...row.models];
+  const added: string[] = [];
+  for (const model of found) {
+    if (!merged.includes(model)) {
+      merged.push(model);
+      added.push(model);
+    }
+  }
+  const defaultModel =
+    row.defaultModel && merged.includes(row.defaultModel) ? row.defaultModel : merged[0];
+
+  let saved = row.models;
+  if (added.length > 0 || defaultModel !== row.defaultModel) {
+    const [updated] = await db
+      .update(aiProviders)
+      .set({ models: merged, defaultModel, updatedAt: new Date() })
+      .where(eq(aiProviders.id, id))
+      .returning();
+    saved = updated?.models ?? merged;
+  }
+
+  await logAudit({
+    adminUserId: req.adminUserId ?? null,
+    action: "discover_models",
+    entityType: "ai_provider",
+    entityId: row.id,
+    metadata: { ok: true, status: probe.status, modelCount: found.length, added: added.length },
+    req,
+  });
+  res.json({
+    ok: true,
+    status: probe.status,
+    models: found,
+    modelCount: found.length,
+    added,
+    saved,
+  });
 });
 
 // POST /api/admin2/providers/:id/rotate

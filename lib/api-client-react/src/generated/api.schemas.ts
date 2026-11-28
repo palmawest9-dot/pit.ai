@@ -38,18 +38,7 @@ export interface SendAnthropicMessageBody {
   content?: string;
 }
 
-export type UpdateAnthropicConversationBodyModel =
-  (typeof UpdateAnthropicConversationBodyModel)[keyof typeof UpdateAnthropicConversationBodyModel];
-
-export const UpdateAnthropicConversationBodyModel = {
-  "openai/gpt-4o": "openai/gpt-4o",
-  "openai/gpt-oss-120b:free": "openai/gpt-oss-120b:free",
-  "google/gemini-25-flash": "google/gemini-2.5-flash",
-  "minimax/minimax-m25:free": "minimax/minimax-m2.5:free",
-  "claude-sonnet-4-6": "claude-sonnet-4-6",
-  "claude-haiku-4-5": "claude-haiku-4-5",
-  "claude-opus-4-6": "claude-opus-4-6",
-} as const;
+export type UpdateAnthropicConversationBodyModel = string;
 
 export interface UpdateAnthropicConversationBody {
   model: UpdateAnthropicConversationBodyModel;
