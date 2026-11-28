@@ -605,6 +605,22 @@ export default function KeysPage() {
                       ? "Provider keys belong to the workspace owner. Sign in with the owner account to add or rotate them."
                       : `This account cannot manage keys: ${denial}. Ask the workspace owner to grant access, then reload.`}
                   </p>
+                  <ul
+                    className="flex flex-wrap gap-2 pt-1"
+                    aria-label="Providers managed by this keyring"
+                  >
+                    {SLOTS.map((slot) => (
+                      <li
+                        key={slot.key}
+                        className="flex items-center gap-2 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] px-2.5 py-1"
+                      >
+                        <span aria-hidden className="kg-mono text-[10px] text-[var(--kg-faint)]">
+                          {slot.glyph}
+                        </span>
+                        <span className="text-[12px] text-[var(--kg-muted)]">{slot.name}</span>
+                      </li>
+                    ))}
+                  </ul>
                   <div className="flex flex-wrap gap-2 pt-1">
                     {needsSignIn && (
                       <a href="/login" className="kg-btn kg-btn-primary kg-focus">
