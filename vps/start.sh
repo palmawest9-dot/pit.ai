@@ -30,7 +30,7 @@ echo "============================================"
 
 cd "$ROOT_DIR"
 pnpm install --frozen-lockfile
-pnpm --filter @workspace/api-server run build
+pnpm --filter @workspace/api-server run build:prod
 
 echo "============================================"
 echo "  Starting services with PM2..."
@@ -51,7 +51,7 @@ pm2 start pnpm \
   --name pit-web \
   --cwd "$ROOT_DIR" \
   --env-file "$ENV_FILE" \
-  -- --filter @workspace/claude-bot run preview
+  -- --filter @workspace/claude-bot run serve
 
 pm2 save
 
