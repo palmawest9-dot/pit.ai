@@ -39,17 +39,6 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
   const { user, logout, status } = useAuth();
   const { requireAuth } = useAuthModal();
   const isAuthed = status === "authenticated";
-  const wasAuthed = useRef(isAuthed);
-
-  // On phones the drawer covers the chat, so signing in from it must hand the
-  // screen back instead of leaving the user behind an open drawer. On desktop
-  // the sidebar is part of the layout and stays put.
-  useEffect(() => {
-    if (isAuthed && !wasAuthed.current && window.matchMedia("(max-width: 767px)").matches) {
-      onClose();
-    }
-    wasAuthed.current = isAuthed;
-  }, [isAuthed, onClose]);
   const [draftPrompt, setDraftPrompt] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
