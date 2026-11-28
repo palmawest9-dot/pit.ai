@@ -804,7 +804,12 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
         </button>
       </header>
 
-      <div className="relative z-10 mx-auto flex w-full max-w-[720px] flex-1 flex-col justify-center gap-7 px-4 pb-16 pt-4 sm:px-6">
+      <div
+        aria-hidden={modelMenuOpen && isMobile ? true : undefined}
+        className={`relative z-10 mx-auto flex w-full max-w-[720px] flex-1 flex-col justify-center gap-7 px-4 pb-16 pt-4 sm:px-6 ${
+          modelMenuOpen && isMobile ? "invisible" : ""
+        }`}
+      >
         {/* ── Hero ── */}
         <div className="kg-enter space-y-4">
           <div className="flex items-center gap-2">
@@ -862,7 +867,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
                   {selectedModel.shortLabel}
                 </span>
               </div>
-              <div className="px-3 pb-3">
+              <div className="max-h-[52dvh] overflow-y-auto overscroll-contain px-3 pb-3">
                 <ModelPicker
                   models={MODELS}
                   currentModelId={welcomeModel}

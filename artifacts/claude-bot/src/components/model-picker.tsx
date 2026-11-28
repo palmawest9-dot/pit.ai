@@ -80,7 +80,7 @@ export function ModelPicker({
         )}
       </div>
 
-      <div className="max-h-[min(56vh,420px)] overflow-y-auto overscroll-contain">
+      <div className="max-h-[min(56vh,420px)] overflow-y-auto overscroll-contain max-md:max-h-none max-md:overflow-visible">
         {sections.map((section) => {
           const currentInSection = section.items.some(
             (m) => m.id === currentModelId
@@ -90,7 +90,7 @@ export function ModelPicker({
               key={section.tag}
               className="border-b border-[var(--kg-line)] last:border-b-0"
             >
-              <div className="sticky top-0 z-10 flex items-center gap-2 bg-[var(--kg-surface)] px-3 py-1.5">
+              <div className="sticky top-0 z-10 flex items-center gap-2 bg-[var(--kg-surface)] px-3 py-1.5 max-md:static max-md:bg-transparent">
                 <span
                   className={cn(
                     "flex h-4 w-4 items-center justify-center rounded-[3px] border text-[9px] font-semibold",

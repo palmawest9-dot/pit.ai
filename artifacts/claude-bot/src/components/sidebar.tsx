@@ -39,6 +39,16 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
   const { user, logout, status } = useAuth();
   const { requireAuth } = useAuthModal();
   const isAuthed = status === "authenticated";
+  const wasAuthed = useRef(isAuthed);
+
+  // On phones the drawer covers the chat, so signing in from it hands the screen
+  // back to the conversation. Desktop keeps the sidebar in the layout.
+  useEffect(() => {
+    if (isAuthed && !wasAuthed.current && window.matchMedia("(max-width: 767px)").matches) {
+      onClose();
+    }
+    wasAuthed.current = isAuthed;
+  }, [isAuthed, onClose]);
   const [draftPrompt, setDraftPrompt] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -181,7 +191,8 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
         </div>
         <button
           onClick={onClose}
-          className="p-1.5 rounded-lg text-white/40 hover:text-white/80 hover:bg-white/8 transition-colors"
+          aria-label="Close sidebar"
+          className="p-1.5 rounded-lg text-[var(--kg-muted)] hover:text-white hover:bg-white/8 transition-colors"
         >
           <X className="w-4 h-4" />
         </button>
