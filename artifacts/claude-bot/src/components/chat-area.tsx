@@ -3,8 +3,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Send, Sparkles, Loader2, Menu, ChevronDown, Bot,
   Paperclip, TrendingUp, PenLine, GraduationCap, Code2, Coffee, Mic, Asterisk, Square, CircleStop,
-  Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Bookmark,
+  Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Bookmark, KeyRound,
 } from "lucide-react";
+import { ModelPicker, providerLabel } from "@/components/model-picker";
 import { useLocation } from "wouter";
 import {
   useGetAnthropicConversation,
@@ -212,7 +213,7 @@ function MessageActionBar({
   const btnBase =
     "flex items-center justify-center w-7 h-7 rounded-lg transition-all duration-150 active:scale-[0.92]";
   const btnIdle = "text-white/25 hover:text-white/70 hover:bg-white/[0.06]";
-  const btnActive = "text-violet-400 bg-violet-500/10";
+  const btnActive = "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]";
 
   return (
     <div
@@ -774,82 +775,70 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   };
 
   return (
-    <main className="flex-1 flex flex-col items-center justify-center min-h-dvh px-4 relative overflow-hidden">
-      {/* Hamburger — top-left */}
-      <button
-        onClick={onOpenSidebar}
-        className="absolute top-4 left-4 p-2.5 rounded-xl text-white/50 hover:text-white/90 transition-colors"
-        style={{
-          background: "rgba(255,255,255,0.04)",
-          border: "1px solid rgba(255,255,255,0.08)",
-          backdropFilter: "blur(20px)",
-          WebkitBackdropFilter: "blur(20px)",
-          boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
-        }}
-      >
-        <Menu className="w-5 h-5" />
-      </button>
+    <main className="kg relative flex min-h-dvh flex-1 flex-col overflow-hidden">
+      <div className="kg-grid pointer-events-none absolute inset-0" aria-hidden />
 
-      {/* Ambient glow */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            "radial-gradient(ellipse 70% 50% at 50% 35%, rgba(124,58,237,0.07) 0%, transparent 70%)",
-        }}
-      />
+      {/* Top rail: navigation left, keyring right — always one glance away. */}
+      <header className="relative z-20 flex items-center justify-between px-3 py-3 sm:px-5">
+        <button
+          onClick={onOpenSidebar}
+          aria-label="Open sidebar"
+          className="kg-btn kg-btn-ghost kg-focus w-11 px-0"
+        >
+          <Menu className="h-4 w-4" />
+        </button>
+        <nav
+          aria-label="Breadcrumb"
+          className="kg-mono hidden items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[var(--kg-faint)] sm:flex"
+        >
+          <span className="text-[var(--kg-muted)]">pit</span>
+          <span aria-hidden>/</span>
+          <span>chat</span>
+        </nav>
+        <button
+          onClick={() => setLocation("/keys")}
+          className="kg-btn kg-btn-ghost kg-focus"
+        >
+          <KeyRound className="h-3.5 w-3.5" aria-hidden />
+          API keys
+        </button>
+      </header>
 
-      <div className="w-full max-w-2xl relative z-10 flex flex-col items-center gap-6">
-        {/* ── Greeting ── */}
-        <div className="flex items-center gap-3">
-          <Asterisk
-            className="w-8 h-8 shrink-0"
-            style={{ color: "#e8856a", strokeWidth: 2.5 }}
-          />
-          <h1 className="text-3xl font-semibold tracking-tight text-white">
-            {getGreeting()}, Pit
+      <div className="relative z-10 mx-auto flex w-full max-w-[720px] flex-1 flex-col justify-center gap-7 px-4 pb-16 pt-4 sm:px-6">
+        {/* ── Hero ── */}
+        <div className="kg-enter space-y-4">
+          <div className="flex items-center gap-2">
+            <span className="kg-live h-1.5 w-1.5 rounded-full bg-[var(--kg-accent)]" aria-hidden />
+            <p className="kg-eyebrow">Pit bot — local keys, your models</p>
+          </div>
+          <h1 className="max-w-[19ch] text-[clamp(1.9rem,5.4vw,2.9rem)] font-semibold leading-[1.08] tracking-[-0.03em] text-white">
+            Bring your own key. Switch models in one keystroke.
           </h1>
+          <p className="max-w-[52ch] text-[14px] leading-relaxed text-[var(--kg-muted)] sm:text-[15px]">
+            One chat window, three providers, zero metering surprises. Keys stay
+            masked on your server; the model rail above the transcript always
+            tells you what is answering.
+          </p>
         </div>
 
-        {/* ── Input card ── */}
-        <div className="w-full relative">
-          {/* Desktop: model dropdown floats above the card. Mobile uses a Sheet (below). */}
+        {/* ── Composer ── */}
+        <div className="relative w-full">
+          {/* Desktop: the rail drops beneath the composer, width-locked so it
+              never spans a wall of text. Mobile uses the sheet below. */}
           {modelMenuOpen && !isMobile && (
             <div
               ref={dropdownRef}
-              className="absolute bottom-full mb-3 right-0 w-72 z-50"
+              className="kg-enter absolute bottom-full left-0 z-50 mb-2 w-[min(420px,100%)]"
             >
-              {/* Purple radial halo behind the panel */}
-              <div
-                aria-hidden
-                className="pointer-events-none absolute -inset-10 -z-10"
-                style={{
-                  background:
-                    "radial-gradient(60% 50% at 50% 50%, rgba(168,85,247,0.45), rgba(124,58,237,0.18) 45%, transparent 75%)",
-                  filter: "blur(20px)",
+              <ModelPicker
+                models={MODELS}
+                currentModelId={welcomeModel}
+                onSelect={(id) => {
+                  setWelcomeModel(id);
+                  setModelMenuOpen(false);
                 }}
+                onManageKeys={() => setLocation("/keys")}
               />
-              <div
-                className="relative rounded-2xl overflow-hidden max-h-[70vh] overflow-y-auto"
-                style={{
-                  background: "rgba(20,16,34,0.78)",
-                  border: "1px solid rgba(255,255,255,0.1)",
-                  backdropFilter: "blur(28px) saturate(140%)",
-                  WebkitBackdropFilter: "blur(28px) saturate(140%)",
-                  boxShadow:
-                    "0 24px 60px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,255,255,0.04) inset, 0 1px 0 rgba(255,255,255,0.08) inset",
-                }}
-              >
-                <ModelRows
-                  models={MODELS}
-                  currentModelId={welcomeModel}
-                  onSelect={(id) => {
-                    setWelcomeModel(id);
-                    setModelMenuOpen(false);
-                  }}
-                  rowMinHeight={52}
-                />
-              </div>
             </div>
           )}
 
@@ -857,200 +846,155 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
           <Sheet open={modelMenuOpen && isMobile} onOpenChange={(open) => !open && setModelMenuOpen(false)}>
             <SheetContent
               side="bottom"
-              className="p-0 border-0 focus:outline-none max-h-[85vh] overflow-y-auto"
+              className="border-0 bg-[var(--kg-surface)] p-0 focus:outline-none"
               style={{
-                background: "rgba(12,10,22,0.92)",
-                borderTop: "1px solid rgba(168,85,247,0.28)",
-                borderRadius: "20px 20px 0 0",
-                backdropFilter: "blur(28px)",
-                WebkitBackdropFilter: "blur(28px)",
-                boxShadow:
-                  "inset 0 1px 0 rgba(255,255,255,0.06), 0 -20px 60px rgba(124,58,237,0.18)",
-                paddingBottom: "env(safe-area-inset-bottom, 24px)",
+                borderTop: "1px solid var(--kg-line-strong)",
+                borderRadius: "12px 12px 0 0",
+                paddingBottom: "env(safe-area-inset-bottom, 16px)",
+                boxShadow: "var(--kg-shadow-2)",
               }}
             >
-              <div className="flex justify-center pt-3 pb-1">
-                <div
-                  className="rounded-full"
-                  style={{ width: 36, height: 4, background: "rgba(255,255,255,0.15)" }}
-                />
-              </div>
-              <SheetHeader className="px-5 pt-3 pb-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
-                <SheetTitle className="text-sm font-semibold text-white/80 text-left">
+              <div className="flex items-center justify-between px-4 pt-3 pb-2">
+                <SheetTitle className="kg-eyebrow text-left">
                   Choose model
                 </SheetTitle>
-                <p className="text-[11px] text-white/30 text-left">
-                  Current: {selectedModel.label}
-                </p>
-              </SheetHeader>
-              <div className="py-2">
-                <ModelRows
+                <span className="kg-mono text-[10px] text-[var(--kg-faint)]">
+                  {selectedModel.shortLabel}
+                </span>
+              </div>
+              <div className="px-3 pb-3">
+                <ModelPicker
                   models={MODELS}
                   currentModelId={welcomeModel}
                   onSelect={(id) => {
                     setWelcomeModel(id);
                     setModelMenuOpen(false);
                   }}
-                  rowMinHeight={60}
+                  onManageKeys={() => {
+                    setModelMenuOpen(false);
+                    setLocation("/keys");
+                  }}
                 />
               </div>
             </SheetContent>
           </Sheet>
 
-          <div
-            className="group/composer relative w-full transition-all duration-200"
-            style={{
-              borderRadius: "28px",
-              background:
-                "linear-gradient(135deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
-              border: "1px solid rgba(255,255,255,0.09)",
-              backdropFilter: "blur(28px)",
-              WebkitBackdropFilter: "blur(28px)",
-              boxShadow:
-                "inset 0 1px 0 rgba(255,255,255,0.06), 0 18px 50px rgba(124,58,237,0.18), 0 6px 18px rgba(0,0,0,0.18)",
-            }}
-          >
-            {/* Hover/focus violet accent ring — mirrors the pills' treatment */}
-            <span
-              aria-hidden
-              className="pointer-events-none absolute inset-0 opacity-0 group-hover/composer:opacity-100 group-focus-within/composer:opacity-100 transition-opacity duration-200"
-              style={{
-                borderRadius: "28px",
-                border: "1px solid rgba(168,85,247,0.35)",
-                boxShadow: "0 8px 28px rgba(124,58,237,0.22)",
-              }}
-            />
-            {/* Textarea */}
-            <textarea
-              ref={textareaRef}
-              value={input}
-              onChange={handleInput}
-              onKeyDown={handleKeyDown}
-              placeholder="How can I help you today?"
-              rows={3}
-              data-testid="welcome-input"
-              className="w-full bg-transparent px-5 pt-5 pb-2 text-base text-white/85 placeholder-white/25 outline-none leading-relaxed resize-none min-h-[80px] max-h-40"
-            />
+          <div className="group/composer relative w-full">
+            <div className="overflow-hidden rounded-[var(--kg-radius)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface)] shadow-[0_1px_0_rgba(255,255,255,0.04)_inset] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--kg-accent-line)] focus-within:shadow-[0_0_0_3px_var(--kg-accent-soft)]">
+              <textarea
+                ref={textareaRef}
+                value={input}
+                onChange={handleInput}
+                onKeyDown={handleKeyDown}
+                placeholder="Ask anything. Your key, your model."
+                rows={3}
+                data-testid="welcome-input"
+                aria-label="Message Pit"
+                className="max-h-40 min-h-[92px] w-full resize-none bg-transparent px-4 pt-4 pb-2 text-[15px] leading-relaxed text-[var(--kg-text)] outline-none placeholder:text-[var(--kg-faint)]"
+              />
 
-            {/* Bottom row */}
-            <div className="flex items-center justify-between px-4 pb-4 pt-1">
-              {/* Attach */}
-              <button
-                type="button"
-                className="p-2 rounded-xl text-white/30 hover:text-white/60 hover:bg-white/5 transition-colors"
-              >
-                <Paperclip className="w-4 h-4" />
-              </button>
-
-              <div className="flex items-center gap-2">
-                {/* Model pill */}
+              <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
                 <button
-                  ref={modelBtnRef}
-                  onClick={() => setModelMenuOpen((v) => !v)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-150 hover:brightness-110"
-                  style={{
-                    background: modelMenuOpen
-                      ? "rgba(124,58,237,0.28)"
-                      : "rgba(255,255,255,0.05)",
-                    border: `1px solid ${modelMenuOpen ? "rgba(168,85,247,0.45)" : "rgba(255,255,255,0.1)"}`,
-                    color: modelMenuOpen ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.7)",
-                    boxShadow: modelMenuOpen
-                      ? "inset 0 1px 0 rgba(255,255,255,0.08), 0 4px 14px rgba(124,58,237,0.25)"
-                      : "inset 0 1px 0 rgba(255,255,255,0.05)",
-                  }}
+                  type="button"
+                  aria-label="Attach a file"
+                  className="kg-focus flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-muted)]"
                 >
-                  <span>{selectedModel.shortLabel}</span>
-                  <ChevronDown
-                    className={cn(
-                      "w-3 h-3 transition-transform duration-200",
-                      modelMenuOpen && "rotate-180"
-                    )}
-                  />
+                  <Paperclip className="h-4 w-4" />
                 </button>
 
-                {/* Mic (empty) → Send (has text) */}
-                {input.trim() ? (
+                <div className="flex items-center gap-2">
+                  {/* Model rail: provider + model, one keystroke away. */}
                   <button
-                    onClick={handleSend}
-                    disabled={createConversation.isPending}
-                    data-testid="button-send"
-                    className="w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 disabled:opacity-30 hover:brightness-110 active:scale-[0.96]"
-                    style={{
-                      background: "linear-gradient(135deg, #7c3aed, #a855f7)",
-                      border: "1px solid rgba(168,85,247,0.45)",
-                      boxShadow:
-                        "inset 0 1px 0 rgba(255,255,255,0.18), 0 6px 18px rgba(124,58,237,0.35)",
-                    }}
-                  >
-                    {createConversation.isPending ? (
-                      <Loader2 className="w-4 h-4 animate-spin text-white/80" />
-                    ) : (
-                      <Send className="w-4 h-4 text-white" />
-                    )}
-                  </button>
-                ) : (
-                  <button
+                    ref={modelBtnRef}
                     type="button"
-                    className="w-9 h-9 rounded-xl flex items-center justify-center text-white/35 hover:text-white/70 transition-colors"
-                    style={{
-                      background: "rgba(255,255,255,0.05)",
-                      border: "1px solid rgba(255,255,255,0.08)",
-                      boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
-                    }}
+                    onClick={() => setModelMenuOpen((v) => !v)}
+                    aria-haspopup="listbox"
+                    aria-expanded={modelMenuOpen}
+                    data-testid="button-model-picker"
+                    className={cn(
+                      "kg-focus flex min-h-[44px] items-center gap-2 rounded-[var(--kg-radius-sm)] border px-2.5 transition-colors",
+                      modelMenuOpen
+                        ? "border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]"
+                        : "border-[var(--kg-line)] bg-transparent hover:border-[var(--kg-line-strong)] hover:bg-[var(--kg-surface-2)]"
+                    )}
                   >
-                    <Mic className="w-4 h-4" />
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--kg-accent)]"
+                      aria-hidden
+                    />
+                    <span className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)] sm:inline">
+                      {providerLabel(selectedModel.tag)}
+                    </span>
+                    <span className="text-[12.5px] font-medium text-[var(--kg-text)]">
+                      {selectedModel.shortLabel}
+                    </span>
+                    <ChevronDown
+                      className={cn(
+                        "h-3 w-3 text-[var(--kg-faint)] transition-transform duration-200",
+                        modelMenuOpen && "rotate-180"
+                      )}
+                      aria-hidden
+                    />
                   </button>
-                )}
+
+                  {input.trim() ? (
+                    <button
+                      onClick={handleSend}
+                      disabled={createConversation.isPending}
+                      data-testid="button-send"
+                      aria-label="Send message"
+                      className="kg-focus flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] bg-[var(--kg-accent)] text-[var(--kg-accent-ink)] transition-[background,transform] duration-150 hover:bg-[#86f0b8] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {createConversation.isPending ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Send className="h-4 w-4" />
+                      )}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-label="Voice input"
+                      className="kg-focus flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-muted)]"
+                    >
+                      <Mic className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>
         </div>
 
-        {/* ── Category pills (glass treatment matches model picker) ── */}
-        <div className="flex flex-wrap justify-center gap-2">
-          {CATEGORY_PILLS.map(({ label, icon: Icon, prompt }) => (
-            <motion.button
-              key={label}
-              type="button"
-              onClick={() => handlePill(prompt)}
-              whileHover={{ y: -1, scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              transition={{ type: "spring", stiffness: 380, damping: 24 }}
-              className="group relative flex items-center gap-2 pl-2 pr-4 py-1.5 rounded-full text-sm text-white/75 hover:text-white transition-colors duration-150 overflow-hidden"
-              style={{
-                background:
-                  "linear-gradient(135deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02))",
-                border: "1px solid rgba(255,255,255,0.09)",
-                backdropFilter: "blur(20px)",
-                WebkitBackdropFilter: "blur(20px)",
-                boxShadow:
-                  "inset 0 1px 0 rgba(255,255,255,0.06), 0 6px 18px rgba(0,0,0,0.18)",
-              }}
-            >
-              {/* Hover accent ring */}
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-0 rounded-full opacity-0 group-hover:opacity-100 transition-opacity duration-200"
-                style={{
-                  border: "1px solid rgba(168,85,247,0.35)",
-                  boxShadow: "0 8px 24px rgba(124,58,237,0.22)",
-                }}
-              />
-              {/* Icon chip */}
-              <span
-                className="w-6 h-6 shrink-0 rounded-full flex items-center justify-center"
-                style={{
-                  background:
-                    "linear-gradient(135deg, rgba(168,85,247,0.20), rgba(124,58,237,0.10))",
-                  border: "1px solid rgba(168,85,247,0.28)",
-                  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08)",
-                }}
+        {/* ── Suggestions + keyring footer ── */}
+        <div className="w-full space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {CATEGORY_PILLS.map(({ label, icon: Icon, prompt }) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => handlePill(prompt)}
+                className="kg-focus flex min-h-[44px] items-center gap-2 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] bg-transparent px-3 text-[12.5px] text-[var(--kg-muted)] transition-colors duration-150 hover:border-[var(--kg-line-strong)] hover:bg-[var(--kg-surface)] hover:text-[var(--kg-text)] active:translate-y-px"
               >
-                <Icon className="w-3.5 h-3.5 text-violet-200" />
-              </span>
-              <span className="relative font-medium tracking-tight">{label}</span>
-            </motion.button>
-          ))}
+                <Icon className="h-3.5 w-3.5 text-[var(--kg-faint)]" aria-hidden />
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--kg-line)] pt-3">
+            <p className="kg-mono flex items-center gap-2 text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+              <KeyRound className="h-3 w-3" aria-hidden />
+              anthropic · openai · gemini
+            </p>
+            <button
+              onClick={() => setLocation("/keys")}
+              className="kg-link kg-focus kg-mono inline-flex min-h-[44px] items-center gap-1.5 rounded-sm text-[10px] uppercase tracking-[0.14em]"
+            >
+              Manage keys
+              <span aria-hidden>→</span>
+            </button>
+          </div>
         </div>
       </div>
     </main>
@@ -1082,6 +1026,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const isMobile = useIsMobile();
+  const [, setLocation] = useLocation();
 
   const { status: authStatus } = useAuth();
   const isAuthed = authStatus === "authenticated";
@@ -1323,53 +1268,74 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
   if (isLoading) {
     return (
       <main className="flex-1 flex items-center justify-center">
-        <Loader2 className="w-7 h-7 animate-spin text-violet-400/60" />
+        <Loader2 className="w-7 h-7 animate-spin text-[var(--kg-accent)]/60" />
       </main>
     );
   }
 
   // ── Conversation view ──
   return (
-    <main className="flex-1 flex flex-col h-dvh min-w-0">
-      {/* ── Header ── */}
-      <header
-        className="shrink-0 flex items-center gap-2 px-3 py-2.5 pt-safe"
-        style={{
-          background: "rgba(12,12,20,0.88)",
-          backdropFilter: "blur(20px)",
-          WebkitBackdropFilter: "blur(20px)",
-          borderBottom: "1px solid rgba(255,255,255,0.05)",
-        }}
-      >
+    <main className="kg flex h-dvh min-w-0 flex-1 flex-col">
+      {/* ── Header: title left, model rail right ── */}
+      <header className="pt-safe flex shrink-0 items-center gap-2 border-b border-[var(--kg-line)] bg-[var(--kg-bg-raise)] px-2 py-2 sm:px-3">
         <button
           onClick={onOpenSidebar}
-          className="shrink-0 p-2 rounded-lg text-white/40 hover:text-white/80 hover:bg-white/5 transition-colors"
+          aria-label="Open sidebar"
+          className="kg-focus flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)] lg:hidden"
         >
-          <Menu className="w-5 h-5" />
+          <Menu className="h-4.5 w-4.5" />
         </button>
 
-        <p className="flex-1 min-w-0 text-sm font-medium text-white/75 truncate px-1">
-          {conversation?.title || "Conversation"}
-        </p>
+        <div className="min-w-0 flex-1 px-1">
+          <p className="kg-mono truncate text-[10px] uppercase tracking-[0.18em] text-[var(--kg-faint)]">
+            Transcript
+          </p>
+          <p className="truncate text-[13px] font-medium leading-tight text-[var(--kg-text)]">
+            {conversation?.title || "Conversation"}
+          </p>
+        </div>
+
+        <button
+          onClick={() => setLocation("/keys")}
+          aria-label="Manage API keys"
+          className="kg-focus flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
+        >
+          <KeyRound className="h-4 w-4" />
+        </button>
 
         <button
           ref={modelButtonRef}
           onClick={() => setModelMenuOpen((v) => !v)}
           disabled={isStreaming}
           data-testid="model-selector"
-          className="shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 disabled:opacity-40 whitespace-nowrap"
-          style={{
-            background: modelMenuOpen ? "rgba(124,58,237,0.3)" : "rgba(124,58,237,0.2)",
-            border: "1px solid rgba(168,85,247,0.3)",
-            color: "rgba(196,167,255,0.95)",
-          }}
+          aria-haspopup="listbox"
+          aria-expanded={modelMenuOpen}
+          className={cn(
+            "kg-focus flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--kg-radius-sm)] border px-2.5 transition-colors disabled:opacity-40",
+            modelMenuOpen
+              ? "border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]"
+              : "border-[var(--kg-line)] hover:border-[var(--kg-line-strong)] hover:bg-[var(--kg-surface-2)]"
+          )}
         >
-          <span>{currentModel.label}</span>
+          <span
+            className={cn(
+              "h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--kg-accent)]",
+              isStreaming && "kg-live"
+            )}
+            aria-hidden
+          />
+          <span className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)] sm:inline">
+            {providerLabel(currentModel.tag)}
+          </span>
+          <span className="max-w-[130px] truncate text-[12.5px] font-medium text-[var(--kg-text)]">
+            {currentModel.label}
+          </span>
           <ChevronDown
             className={cn(
-              "w-3 h-3 transition-transform duration-200",
+              "h-3 w-3 text-[var(--kg-faint)] transition-transform duration-200",
               modelMenuOpen && "rotate-180"
             )}
+            aria-hidden
           />
         </button>
       </header>
@@ -1378,35 +1344,14 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
       {modelMenuOpen && !isMobile && (
         <div
           ref={dropdownPanelRef}
-          className="relative shrink-0 w-full overflow-y-auto"
-          style={{
-            background: "rgba(12,10,22,0.92)",
-            borderBottom: "1px solid rgba(168,85,247,0.18)",
-            backdropFilter: "blur(28px) saturate(140%)",
-            WebkitBackdropFilter: "blur(28px) saturate(140%)",
-            maxHeight: "min(70vh, calc(100dvh - 120px))",
-            paddingTop: "env(safe-area-inset-top, 0px)",
-          }}
+          className="kg-enter relative max-h-[min(70vh,calc(100dvh-120px))] shrink-0 overflow-y-auto border-b border-[var(--kg-line)] bg-[var(--kg-bg-raise)] px-3 pb-3 pt-2"
         >
-          {/* Purple radial halo */}
-          <div
-            aria-hidden
-            className="pointer-events-none absolute inset-0 overflow-hidden"
-          >
-            <div
-              className="absolute left-1/2 top-0 -translate-x-1/2 w-[420px] h-[260px] rounded-full"
-              style={{
-                background:
-                  "radial-gradient(50% 50% at 50% 50%, rgba(168,85,247,0.35), rgba(124,58,237,0.12) 50%, transparent 75%)",
-                filter: "blur(28px)",
-              }}
-            />
-          </div>
-          <div className="relative max-w-md mx-auto">
-            <ModelRows
+          <div className="mx-auto max-w-[440px]">
+            <ModelPicker
               models={MODELS}
               currentModelId={currentModel.id}
               onSelect={handleModelChange}
+              onManageKeys={() => setLocation("/keys")}
             />
           </div>
         </div>
@@ -1418,36 +1363,28 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
           side="bottom"
           className="p-0 border-0 focus:outline-none"
           style={{
-            background: "rgba(12,10,22,0.92)",
-            borderTop: "1px solid rgba(168,85,247,0.28)",
-            borderRadius: "20px 20px 0 0",
-            backdropFilter: "blur(28px)",
-            WebkitBackdropFilter: "blur(28px)",
-            boxShadow:
-              "inset 0 1px 0 rgba(255,255,255,0.06), 0 -20px 60px rgba(124,58,237,0.18)",
-            paddingBottom: "env(safe-area-inset-bottom, 24px)",
+            background: "var(--kg-surface)",
+            borderTop: "1px solid var(--kg-line-strong)",
+            borderRadius: "12px 12px 0 0",
+            boxShadow: "var(--kg-shadow-2)",
+            paddingBottom: "env(safe-area-inset-bottom, 16px)",
           }}
         >
-          <div className="flex justify-center pt-3 pb-1">
-            <div
-              className="rounded-full"
-              style={{ width: 36, height: 4, background: "rgba(255,255,255,0.15)" }}
-            />
+          <div className="flex items-center justify-between px-4 pt-3 pb-2">
+            <SheetTitle className="kg-eyebrow text-left">Switch model</SheetTitle>
+            <span className="kg-mono text-[10px] text-[var(--kg-faint)]">
+              {currentModel.shortLabel}
+            </span>
           </div>
-          <SheetHeader className="px-5 pt-3 pb-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.05)" }}>
-            <SheetTitle className="text-sm font-semibold text-white/80 text-left">
-              Switch model
-            </SheetTitle>
-            <p className="text-[11px] text-white/30 text-left">
-              Current: {currentModel.label}
-            </p>
-          </SheetHeader>
-          <div className="py-2">
-            <ModelRows
+          <div className="px-3 pb-3">
+            <ModelPicker
               models={MODELS}
               currentModelId={currentModel.id}
               onSelect={handleModelChange}
-              rowMinHeight={60}
+              onManageKeys={() => {
+                setModelMenuOpen(false);
+                setLocation("/keys");
+              }}
             />
           </div>
         </SheetContent>
@@ -1460,53 +1397,41 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
           onScroll={handleScrollAreaScroll}
           className="h-full overflow-y-auto px-4 py-6"
         >
-          <div className="max-w-2xl mx-auto space-y-3">
+          <div className="mx-auto max-w-2xl space-y-4">
             {messages?.length === 0 && !isStreaming ? (
-              <div className="flex flex-col items-center justify-center h-48 text-white/25 gap-2">
-                <Bot className="w-8 h-8" />
-                <p className="text-sm">Send a message to start the conversation</p>
+              <div className="flex h-48 flex-col items-center justify-center gap-3 text-center">
+                <span className="kg-mono flex h-8 w-8 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] text-[11px] text-[var(--kg-faint)]">
+                  P
+                </span>
+                <p className="text-[13px] text-[var(--kg-muted)]">
+                  Send a message to start the transcript.
+                </p>
               </div>
             ) : (
               messages?.map((msg, idx) => (
                 <div
                   key={msg.id}
                   className={cn(
-                    "flex gap-3 msg-enter",
+                    "msg-enter flex gap-3",
                     msg.role === "user" ? "justify-end" : "justify-start"
                   )}
                   style={{ animationDelay: `${Math.min(idx * 0.02, 0.15)}s` }}
                 >
                   {msg.role === "assistant" && (
-                    <div
-                      className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center mt-0.5"
-                      style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)" }}
-                    >
-                      <Sparkles className="w-3.5 h-3.5 text-white" />
+                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]">
+                      <span className="kg-mono text-[10px] font-semibold text-[var(--kg-accent)]">
+                        P
+                      </span>
                     </div>
                   )}
-                  <div className={cn("flex flex-col max-w-[85%]", msg.role === "user" && "items-end")}>
+                  <div className={cn("flex max-w-[88%] flex-col", msg.role === "user" && "items-end")}>
                     <div
                       className={cn(
-                        "px-4 py-3",
-                        msg.role === "user" ? "text-white" : "text-white/85"
-                      )}
-                      style={
+                        "px-4 py-3 text-[var(--kg-text)]",
                         msg.role === "user"
-                          ? {
-                              background: "linear-gradient(135deg, #7c3aed, #6d28d9)",
-                              border: "1px solid rgba(168,85,247,0.4)",
-                              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.18), 0 8px 24px rgba(109,40,217,0.32)",
-                              borderRadius: "20px",
-                            }
-                          : {
-                              background: "rgba(255,255,255,0.04)",
-                              border: "1px solid rgba(255,255,255,0.08)",
-                              backdropFilter: "blur(18px)",
-                              WebkitBackdropFilter: "blur(18px)",
-                              boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05), 0 4px 14px rgba(0,0,0,0.18)",
-                              borderRadius: "4px 20px 20px 20px",
-                            }
-                      }
+                          ? "rounded-[var(--kg-radius)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)]"
+                          : "rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)]"
+                      )}
                     >
                       {msg.imageData && msg.imageMimeType?.startsWith("image/") && (
                         <img
@@ -1516,7 +1441,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
                               : `data:${msg.imageMimeType};base64,${msg.imageData}`
                           }
                           alt="Attached image"
-                          className="mb-2 max-w-full rounded-xl"
+                          className="mb-2 max-w-full rounded-md"
                           style={{ maxHeight: 260, objectFit: "contain" }}
                         />
                       )}
@@ -1525,11 +1450,11 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
                       )}
                       {msg.role === "assistant" && msg.stopped && (
                         <div
-                          className="mt-2 inline-flex items-center gap-1.5 text-[11px] italic text-white/40"
+                          className="kg-mono mt-2 inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)]"
                           data-testid={`stopped-indicator-${msg.id}`}
                           title="You stopped this reply before it finished"
                         >
-                          <CircleStop className="w-3 h-3" />
+                          <CircleStop className="h-3 w-3" />
                           <span>Stopped by you</span>
                         </div>
                       )}
@@ -1552,24 +1477,13 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
 
             {/* Streaming bubble — only shown for the conversation that owns the active stream */}
             {isStreaming && streamingForConvId === conversationId && (
-              <div className="flex gap-3 justify-start msg-enter">
-                <div
-                  className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center mt-0.5"
-                  style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)" }}
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-white" />
+              <div className="msg-enter flex justify-start gap-3">
+                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]">
+                  <span className="kg-live kg-mono text-[10px] font-semibold text-[var(--kg-accent)]">
+                    P
+                  </span>
                 </div>
-                <div
-                  className="px-4 py-3 max-w-[85%] text-white/85"
-                  style={{
-                    background: "rgba(255,255,255,0.04)",
-                    border: "1px solid rgba(255,255,255,0.08)",
-                    backdropFilter: "blur(18px)",
-                    WebkitBackdropFilter: "blur(18px)",
-                    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05), 0 4px 14px rgba(0,0,0,0.18)",
-                    borderRadius: "4px 20px 20px 20px",
-                  }}
-                >
+                <div className="max-w-[88%] rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)] px-4 py-3 text-[var(--kg-text)]">
                   {streamedContent ? (
                     <MessageContent content={streamedContent} />
                   ) : (
@@ -1594,16 +1508,9 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
               exit={{ opacity: 0, y: 8, scale: 0.92 }}
               transition={{ duration: 0.18, ease: "easeOut" }}
               onClick={jumpToLatest}
-              className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium text-white/85 shadow-lg"
-              style={{
-                background: "rgba(20,16,34,0.90)",
-                border: "1px solid rgba(168,85,247,0.35)",
-                backdropFilter: "blur(16px)",
-                WebkitBackdropFilter: "blur(16px)",
-                boxShadow: "0 8px 24px rgba(0,0,0,0.45), 0 0 0 1px rgba(168,85,247,0.15)",
-              }}
+              className="kg-mono absolute bottom-4 left-1/2 flex min-h-[40px] -translate-x-1/2 items-center gap-1.5 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)] px-3 text-[10px] uppercase tracking-[0.12em] text-[var(--kg-text)]"
             >
-              <ChevronDown className="w-3.5 h-3.5 text-violet-400" />
+              <ChevronDown className="h-3.5 w-3.5 text-[var(--kg-accent)]" />
               Jump to latest
             </motion.button>
           )}
@@ -1612,44 +1519,26 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
 
       {/* ── Input bar ── */}
       <div
-        className="shrink-0 w-full pt-2"
+        className="w-full shrink-0 border-t border-[var(--kg-line)] bg-[var(--kg-bg)] pt-3"
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         style={{
-          background: isDraggingOver
-            ? "linear-gradient(to top, rgba(124,58,237,0.18) 80%, transparent)"
-            : "linear-gradient(to top, rgba(12,12,20,1) 80%, transparent)",
           paddingBottom: "max(0.875rem, env(safe-area-inset-bottom))",
           paddingLeft: "max(0.75rem, env(safe-area-inset-left))",
           paddingRight: "max(0.75rem, env(safe-area-inset-right))",
-          transition: "background 0.15s",
-          outline: isDraggingOver ? "2px dashed rgba(168,85,247,0.6)" : "none",
+          outline: isDraggingOver ? "2px dashed var(--kg-accent-line)" : "none",
           outlineOffset: "-4px",
-          borderRadius: "0 0 12px 12px",
         }}
       >
-        <div className="max-w-2xl mx-auto w-full">
+        <div className="mx-auto w-full max-w-2xl">
           <div
-            className="flex items-end gap-2 rounded-2xl px-3 py-2.5 w-full transition-all duration-200"
-            style={{
-              background: "rgba(255,255,255,0.04)",
-              border: "1px solid rgba(255,255,255,0.09)",
-              backdropFilter: "blur(24px)",
-              WebkitBackdropFilter: "blur(24px)",
-              boxShadow:
-                "inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 30px rgba(0,0,0,0.4)",
-            }}
-            onFocus={(e) => {
-              (e.currentTarget as HTMLElement).style.borderColor = "rgba(168,85,247,0.4)";
-              (e.currentTarget as HTMLElement).style.boxShadow =
-                "inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 30px rgba(0,0,0,0.4), 0 0 0 3px rgba(124,58,237,0.18)";
-            }}
-            onBlur={(e) => {
-              (e.currentTarget as HTMLElement).style.borderColor = "rgba(255,255,255,0.09)";
-              (e.currentTarget as HTMLElement).style.boxShadow =
-                "inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 30px rgba(0,0,0,0.4)";
-            }}
+            className={cn(
+              "flex w-full items-end gap-2 rounded-[var(--kg-radius)] border bg-[var(--kg-surface)] px-2.5 py-2 transition-[border-color,box-shadow] duration-150",
+              isDraggingOver
+                ? "border-[var(--kg-accent-line)]"
+                : "border-[var(--kg-line-strong)] focus-within:border-[var(--kg-accent-line)] focus-within:shadow-[0_0_0_3px_var(--kg-accent-soft)]"
+            )}
           >
             <input
               ref={fileInputRef}
@@ -1662,23 +1551,24 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               title="Attach image or file"
-              className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center text-white/30 hover:text-white/60 transition-colors"
+              aria-label="Attach image or file"
+              className="kg-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-muted)]"
             >
-              <Paperclip className="w-4 h-4" />
+              <Paperclip className="h-4 w-4" />
             </button>
 
             {attachedFile && (
-              <div className="shrink-0 flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white/10 border border-white/10 max-w-[140px]">
+              <div className="flex max-w-[140px] shrink-0 items-center gap-1.5 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)] px-2 py-1">
                 {previewUrl ? (
-                  <img src={previewUrl} alt="" className="w-7 h-7 rounded object-cover shrink-0" />
+                  <img src={previewUrl} alt="" className="h-7 w-7 shrink-0 rounded object-cover" />
                 ) : (
-                  <Paperclip className="w-3.5 h-3.5 text-white/50 shrink-0" />
+                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--kg-muted)]" />
                 )}
-                <span className="text-[11px] text-white/60 truncate">{attachedFile.name}</span>
+                <span className="truncate text-[11px] text-[var(--kg-muted)]">{attachedFile.name}</span>
                 <button
                   type="button"
                   onClick={clearAttachment}
-                  className="ml-auto shrink-0 text-white/30 hover:text-white/70 transition-colors"
+                  className="ml-auto shrink-0 text-[var(--kg-faint)] transition-colors hover:text-[var(--kg-text)]"
                   aria-label="Remove attachment"
                 >
                   ×
@@ -1694,7 +1584,8 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
               placeholder="Message Pit…"
               rows={1}
               data-testid="input-message"
-              className="flex-1 min-w-0 bg-transparent text-sm text-white/85 placeholder-white/25 outline-none leading-relaxed min-h-[24px] max-h-40"
+              aria-label="Message Pit"
+              className="max-h-40 min-h-[24px] min-w-0 flex-1 resize-none bg-transparent text-sm leading-relaxed text-[var(--kg-text)] outline-none placeholder:text-[var(--kg-faint)]"
               style={{
                 resize: "none",
                 fieldSizing: "content" as React.CSSProperties["fieldSizing"],
@@ -1708,34 +1599,29 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
                 data-testid="button-stop"
                 aria-label="Stop generating"
                 title="Stop generating"
-                className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 hover:brightness-110 active:scale-[0.96]"
-                style={{
-                  background: "linear-gradient(135deg, #7c3aed, #a855f7)",
-                  border: "1px solid rgba(168,85,247,0.45)",
-                  boxShadow:
-                    "inset 0 1px 0 rgba(255,255,255,0.18), 0 6px 18px rgba(124,58,237,0.35)",
-                }}
+                className="kg-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)] transition-transform active:translate-y-px"
               >
-                <Square className="w-3.5 h-3.5 text-white fill-white" />
+                <Square className="h-3.5 w-3.5 fill-[var(--kg-accent)] text-[var(--kg-accent)]" />
               </button>
             ) : (
               <button
                 onClick={handleSend}
                 disabled={!input.trim() && !attachedFile}
                 data-testid="button-send"
-                className="shrink-0 w-9 h-9 rounded-xl flex items-center justify-center transition-all duration-150 disabled:opacity-30 disabled:cursor-not-allowed"
-                style={{
-                  background: (input.trim() || attachedFile)
-                    ? "linear-gradient(135deg, #7c3aed, #a855f7)"
-                    : "rgba(255,255,255,0.07)",
-                }}
+                aria-label="Send message"
+                className={cn(
+                  "kg-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] transition-[background,transform] duration-150 active:translate-y-px disabled:cursor-not-allowed",
+                  input.trim() || attachedFile
+                    ? "bg-[var(--kg-accent)] text-[var(--kg-accent-ink)] hover:bg-[#86f0b8]"
+                    : "border border-[var(--kg-line)] text-[var(--kg-faint)] opacity-50"
+                )}
               >
-                <Send className="w-4 h-4 text-white" />
+                <Send className="h-4 w-4" />
               </button>
             )}
           </div>
-          <p className="text-center text-[10px] text-white/20 mt-1.5">
-            Pit can make mistakes · Powered by OpenRouter & Anthropic
+          <p className="kg-mono mt-2 text-center text-[9.5px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+            Pit can make mistakes · Keys stay on your server
           </p>
         </div>
       </div>

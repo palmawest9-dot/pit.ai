@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import {
-  Plus, MessageSquare, Trash2, Loader2, Sparkles, X, Settings, Check, LogOut, Send, Shield, BarChart3, Brain, LayoutDashboard,
+  Plus, MessageSquare, Trash2, Loader2, Sparkles, X, Settings, Check, LogOut, Send, Shield, BarChart3, Brain, LayoutDashboard, KeyRound,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useAuthModal } from "@/lib/auth-modal-context";
@@ -39,6 +39,14 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
   const { user, logout, status } = useAuth();
   const { requireAuth } = useAuthModal();
   const isAuthed = status === "authenticated";
+  const wasAuthed = useRef(isAuthed);
+
+  // On phones the drawer covers the chat, so signing in from it must hand the
+  // screen back instead of leaving the user behind an open drawer.
+  useEffect(() => {
+    if (isAuthed && !wasAuthed.current) onClose();
+    wasAuthed.current = isAuthed;
+  }, [isAuthed, onClose]);
   const [draftPrompt, setDraftPrompt] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -149,20 +157,20 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
         open ? "md:w-72 md:min-w-[18rem]" : "md:w-0 md:min-w-0 md:overflow-hidden",
       )}
       style={{
-        background: "rgba(12, 12, 20, 0.92)",
-        backdropFilter: "blur(28px)",
-        WebkitBackdropFilter: "blur(28px)",
-        borderRight: open ? "1px solid rgba(168,85,247,0.10)" : "none",
-        boxShadow: open ? "inset -1px 0 0 rgba(255,255,255,0.04), 0 30px 60px rgba(0,0,0,0.4)" : "none",
+        background: "rgba(11, 12, 14, 0.96)",
+        backdropFilter: "blur(24px)",
+        WebkitBackdropFilter: "blur(24px)",
+        borderRight: open ? "1px solid var(--kg-line)" : "none",
+        boxShadow: open ? "inset -1px 0 0 rgba(255,255,255,0.03), 0 30px 60px rgba(0,0,0,0.5)" : "none",
       }}
     >
-      {/* Ambient halo */}
+      {/* Ambient signal glow — one cool wash, no violet haze */}
       <div
         aria-hidden
         className="pointer-events-none absolute inset-0 overflow-hidden"
         style={{
           background:
-            "radial-gradient(60% 35% at 50% 0%, rgba(168,85,247,0.10), transparent 70%)",
+            "radial-gradient(60% 30% at 20% 0%, rgba(110,231,168,0.06), transparent 70%)",
         }}
       />
 
@@ -170,12 +178,14 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
       <div className="flex items-center justify-between px-4 pt-5 pb-4 shrink-0">
         <div className="flex items-center gap-2.5">
           <div
-            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-            style={{ background: "linear-gradient(135deg, #7c3aed, #a855f7)" }}
+            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border border-[var(--kg-accent-line)]"
+            style={{ background: "var(--kg-accent-soft)" }}
           >
-            <Sparkles className="w-4 h-4 text-white" />
+            <Sparkles className="w-4 h-4 text-[var(--kg-accent)]" />
           </div>
-          <span className="font-semibold text-white tracking-tight text-sm whitespace-nowrap">Pit AI</span>
+          <span className="font-semibold text-white tracking-tight text-sm whitespace-nowrap">
+            Pit <span className="kg-mono text-[10px] font-normal text-[var(--kg-faint)]">/ ai</span>
+          </span>
         </div>
         <button
           onClick={onClose}
@@ -191,12 +201,11 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           onClick={handleCreate}
           disabled={createConversation.isPending}
           data-testid="button-new-conversation"
-          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 text-white whitespace-nowrap hover:brightness-110 active:scale-[0.98]"
+          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-150 text-[var(--kg-accent-ink)] whitespace-nowrap hover:bg-[#86f0b8] active:translate-y-px"
           style={{
-            background: "linear-gradient(135deg, rgba(124,58,237,0.75), rgba(168,85,247,0.75))",
-            border: "1px solid rgba(168,85,247,0.4)",
-            boxShadow:
-              "inset 0 1px 0 rgba(255,255,255,0.18), 0 8px 24px rgba(124,58,237,0.28)",
+            background: "var(--kg-accent)",
+            border: "1px solid var(--kg-accent)",
+            boxShadow: "0 6px 18px rgba(110,231,168,0.16)",
           }}
         >
           {createConversation.isPending
@@ -225,7 +234,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           {/* Header */}
           <div className="flex items-center justify-between mb-2 shrink-0">
             <p className="text-xs font-semibold text-white/75 flex items-center gap-1.5">
-              <Settings className="w-3.5 h-3.5 text-violet-300" />
+              <Settings className="w-3.5 h-3.5 text-[var(--kg-muted)]" />
               Custom Instructions
             </p>
             <button
@@ -266,7 +275,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           />
 
           {/* Char count */}
-          <p className="text-right text-[10px] text-white/25 mt-1 shrink-0">
+          <p className="text-right text-[10px] text-white/45 mt-1 shrink-0">
             {draftPrompt.length} / {MAX_PROMPT}
           </p>
 
@@ -276,7 +285,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
               <button
                 onClick={handleClear}
                 disabled={updateSettings.isPending}
-                className="text-xs text-white/35 hover:text-red-400 transition-colors px-1"
+                className="text-xs text-[var(--kg-muted)] hover:text-red-400 transition-colors px-1"
               >
                 Clear
               </button>
@@ -284,7 +293,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
             <div className="flex-1" />
             <button
               onClick={() => setSettingsOpen(false)}
-              className="px-3 py-1.5 rounded-lg text-xs text-white/55 hover:text-white/85 transition-colors"
+              className="px-3 py-1.5 rounded-lg text-xs text-[var(--kg-muted)] hover:text-white transition-colors"
               style={{
                 background: "rgba(255,255,255,0.05)",
                 border: "1px solid rgba(255,255,255,0.08)",
@@ -296,12 +305,11 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
             <button
               onClick={handleSave}
               disabled={updateSettings.isPending || !isDirty}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-white transition-all disabled:opacity-40 hover:brightness-110 active:scale-[0.98]"
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold text-[var(--kg-accent-ink)] transition-all disabled:opacity-40 hover:bg-[#86f0b8] active:translate-y-px"
               style={{
-                background: "linear-gradient(135deg, #7c3aed, #a855f7)",
-                border: "1px solid rgba(168,85,247,0.4)",
-                boxShadow:
-                  "inset 0 1px 0 rgba(255,255,255,0.18), 0 6px 18px rgba(124,58,237,0.3)",
+                background: "var(--kg-accent)",
+                border: "1px solid var(--kg-accent)",
+                boxShadow: "0 6px 18px rgba(110,231,168,0.18)",
               }}
             >
               {updateSettings.isPending ? (
@@ -316,7 +324,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
       ) : (
         <>
           {/* History label */}
-          <p className="px-4 pb-1.5 text-[10px] uppercase tracking-widest font-semibold text-white/25 shrink-0 whitespace-nowrap">
+          <p className="px-4 pb-1.5 text-[10px] uppercase tracking-widest font-semibold text-white/45 shrink-0 whitespace-nowrap">
             History
           </p>
 
@@ -324,7 +332,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           <div className="flex-1 overflow-y-auto px-2 pb-4 space-y-0.5">
             {!isAuthed ? (
               <div className="px-3 py-8 text-center">
-                <p className="text-xs text-white/35 mb-3">
+                <p className="text-xs text-[var(--kg-muted)] mb-3">
                   Sign in to save your chats and pick up where you left off.
                 </p>
                 <button
@@ -333,7 +341,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                       intro: "Sign in or create an account",
                     })
                   }
-                  className="text-xs font-medium text-violet-300 hover:text-violet-200 hover:underline"
+                  className="text-xs font-medium text-[var(--kg-accent)] hover:underline"
                   data-testid="button-sidebar-signin"
                 >
                   Sign in →
@@ -344,7 +352,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                 <Loader2 className="w-5 h-5 animate-spin text-white/30" />
               </div>
             ) : !conversations?.length ? (
-              <p className="text-center text-xs text-white/25 py-8 whitespace-nowrap">No conversations yet</p>
+              <p className="text-center text-xs text-white/45 py-8 whitespace-nowrap">No conversations yet</p>
             ) : (
               [...(conversations ?? [])].reverse().map((conv) => {
                 const isActive = currentConversationId === conv.id;
@@ -397,15 +405,15 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                           <span
                             className="absolute inline-flex h-full w-full rounded-full opacity-75"
                             style={{
-                              background: "#a855f7",
+                              background: "var(--kg-accent)",
                               animation: "ping 1.6s cubic-bezier(0,0,0.2,1) infinite",
                             }}
                           />
                           <span
                             className="relative inline-flex rounded-full h-2 w-2"
                             style={{
-                              background: "#a855f7",
-                              boxShadow: "0 0 10px #a855f7",
+                              background: "var(--kg-accent)",
+                              boxShadow: "0 0 10px rgba(110,231,168,0.6)",
                             }}
                           />
                         </span>
@@ -413,13 +421,11 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                         <span
                           className="w-5 h-5 rounded-md flex items-center justify-center"
                           style={{
-                            background:
-                              "linear-gradient(135deg, rgba(168,85,247,0.18), rgba(124,58,237,0.06))",
-                            border: "1px solid rgba(168,85,247,0.22)",
-                            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06)",
+                            background: "rgba(255,255,255,0.04)",
+                            border: "1px solid var(--kg-line)",
                           }}
                         >
-                          <MessageSquare className="w-3 h-3 text-violet-200/80" />
+                          <MessageSquare className="w-3 h-3 text-[var(--kg-faint)]" />
                         </span>
                       )}
                     </div>
@@ -431,7 +437,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                       >
                         {conv.title}
                       </p>
-                      <p className="text-[10px] text-white/35 mt-0.5">
+                      <p className="text-[10px] text-[var(--kg-muted)] mt-0.5">
                         {format(new Date(conv.createdAt), "MMM d")}
                       </p>
                     </div>
@@ -470,8 +476,8 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
             className={cn(
               "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150 relative",
               settingsOpen
-                ? "text-violet-300 bg-violet-500/15"
-                : "text-white/35 hover:text-white/70 hover:bg-white/5"
+                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
+                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
             )}
             data-testid="button-instructions"
           >
@@ -480,7 +486,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
             {hasActivePrompt && !settingsOpen && (
               <span
                 className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full"
-                style={{ background: "#a855f7" }}
+                style={{ background: "var(--kg-accent)", boxShadow: "0 0 8px rgba(110,231,168,0.5)" }}
               />
             )}
           </button>
@@ -489,8 +495,8 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
             className={cn(
               "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
               linkOpen
-                ? "text-violet-300 bg-violet-500/15"
-                : "text-white/35 hover:text-white/70 hover:bg-white/5"
+                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
+                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
             )}
             data-testid="button-toggle-telegram-link"
           >
@@ -502,8 +508,8 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
             className={cn(
               "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
               memoryOpen
-                ? "text-pink-300 bg-pink-500/15"
-                : "text-white/35 hover:text-white/70 hover:bg-white/5"
+                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
+                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
             )}
             data-testid="button-toggle-memory"
           >
@@ -518,8 +524,8 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
             className={cn(
               "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
               location === "/dashboard"
-                ? "text-pink-300 bg-pink-500/15"
-                : "text-white/35 hover:text-white/70 hover:bg-white/5"
+                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
+                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
             )}
             data-testid="button-dashboard"
             title="My dashboard"
@@ -529,14 +535,31 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           </button>
           <button
             onClick={() => {
+              setLocation("/keys");
+              onClose();
+            }}
+            className={cn(
+              "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
+              location === "/keys"
+                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
+                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
+            )}
+            data-testid="button-api-keys"
+            title="Provider API keys"
+          >
+            <KeyRound className="w-3.5 h-3.5 shrink-0" />
+            <span className="whitespace-nowrap">API keys</span>
+          </button>
+          <button
+            onClick={() => {
               setLocation("/stats");
               onClose();
             }}
             className={cn(
               "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
               location === "/stats"
-                ? "text-violet-300 bg-violet-500/15"
-                : "text-white/35 hover:text-white/70 hover:bg-white/5"
+                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
+                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
             )}
             data-testid="button-stats"
             title="Usage stats"
@@ -553,8 +576,8 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
               className={cn(
                 "flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-all duration-150",
                 location === "/admin"
-                  ? "text-violet-300 bg-violet-500/15"
-                  : "text-white/35 hover:text-white/70 hover:bg-white/5"
+                  ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
+                  : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
               )}
               data-testid="button-admin"
               title="User management"
@@ -565,7 +588,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           )}
           <button
             onClick={() => void logout()}
-            className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs text-white/35 hover:text-red-400 hover:bg-red-500/10 transition-all duration-150"
+            className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs text-[var(--kg-muted)] hover:text-red-400 hover:bg-red-500/10 transition-all duration-150"
             data-testid="button-logout"
             title="Sign out"
           >
@@ -574,7 +597,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
         </div>
         {user && (
           <p
-            className="text-[10px] text-white/30 truncate px-1"
+            className="text-[10px] text-[var(--kg-muted)] truncate px-1"
             data-testid="text-user-email"
             title={user.email}
           >

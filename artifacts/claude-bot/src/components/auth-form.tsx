@@ -58,17 +58,17 @@ function InputField({
             background: error
               ? "rgba(239,68,68,0.07)"
               : focused
-              ? "rgba(168,85,247,0.07)"
+              ? "rgba(110,231,168,0.07)"
               : "rgba(255,255,255,0.04)",
             border: error
               ? "1px solid rgba(239,68,68,0.45)"
               : focused
-              ? "1px solid rgba(168,85,247,0.55)"
+              ? "1px solid rgba(110,231,168,0.55)"
               : "1px solid rgba(255,255,255,0.08)",
             boxShadow: error
               ? "0 0 0 3px rgba(239,68,68,0.10), inset 0 1px 0 rgba(255,255,255,0.03)"
               : focused
-              ? "0 0 0 3px rgba(168,85,247,0.13), inset 0 1px 0 rgba(255,255,255,0.05)"
+              ? "0 0 0 3px rgba(110,231,168,0.13), inset 0 1px 0 rgba(255,255,255,0.05)"
               : "inset 0 1px 0 rgba(255,255,255,0.03)",
             paddingRight: isPw ? "3rem" : undefined,
           }}
@@ -183,13 +183,13 @@ export function AuthForm({ onSuccess, intro, bare = false }: AuthFormProps) {
             transition={{ duration: 0.22 }}
             className="rounded-2xl p-5"
             style={{
-              background: "rgba(168,85,247,0.06)",
-              border: "1px solid rgba(168,85,247,0.20)",
+              background: "rgba(110,231,168,0.06)",
+              border: "1px solid rgba(110,231,168,0.20)",
               boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
             }}
           >
             <div className="flex gap-3 items-start mb-3">
-              <CheckCircle2 className="w-5 h-5 text-violet-400 flex-shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-5 h-5 text-[var(--kg-accent)] flex-shrink-0 mt-0.5" />
               <div>
                 <p className="text-sm font-medium text-white/90 leading-snug">Account request received</p>
                 <p className="text-xs text-white/50 mt-1 leading-relaxed">
@@ -199,7 +199,7 @@ export function AuthForm({ onSuccess, intro, bare = false }: AuthFormProps) {
             </div>
             <button
               onClick={() => { setPendingApproval(false); setMode("login"); }}
-              className="flex items-center gap-1.5 text-xs text-violet-400 hover:text-violet-300 transition-colors mt-2"
+              className="flex items-center gap-1.5 text-xs text-[var(--kg-accent)] hover:underline transition-colors mt-2"
             >
               <ArrowLeft className="w-3 h-3" />
               Back to sign in
@@ -267,7 +267,7 @@ export function AuthForm({ onSuccess, intro, bare = false }: AuthFormProps) {
               <div className="flex justify-end -mt-1">
                 <button
                   type="button"
-                  className="text-[11px] text-white/35 hover:text-violet-400 transition-colors"
+                  className="text-[11px] text-white/45 hover:text-[var(--kg-accent)] transition-colors"
                 >
                   Forgot password?
                 </button>
@@ -279,20 +279,18 @@ export function AuthForm({ onSuccess, intro, bare = false }: AuthFormProps) {
               type="submit"
               disabled={submitting}
               data-testid={`button-${mode}`}
-              className="relative w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold text-white transition-all duration-200 disabled:opacity-60 hover:brightness-110 active:scale-[0.985] overflow-hidden"
+              className="relative w-full flex items-center justify-center gap-2 px-4 py-3 rounded-lg text-sm font-semibold text-[var(--kg-accent-ink)] transition-all duration-200 disabled:opacity-60 hover:brightness-105 active:translate-y-px overflow-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--kg-accent)]"
               style={{
-                background: "linear-gradient(135deg, #6d28d9 0%, #9333ea 50%, #a855f7 100%)",
-                backgroundSize: "200% 100%",
-                border: "1px solid rgba(168,85,247,0.5)",
-                boxShadow:
-                  "inset 0 1px 0 rgba(255,255,255,0.20), 0 4px 20px rgba(109,40,217,0.40), 0 1px 4px rgba(0,0,0,0.30)",
+                background: "var(--kg-accent)",
+                border: "1px solid var(--kg-accent-line)",
+                boxShadow: "0 8px 24px -12px rgba(110,231,168,0.55)",
               }}
             >
               <span
                 aria-hidden
                 className="pointer-events-none absolute inset-0"
                 style={{
-                  background: "radial-gradient(50% 70% at 50% 0%, rgba(255,255,255,0.12), transparent 80%)",
+                  background: "radial-gradient(50% 70% at 50% 0%, rgba(255,255,255,0.28), transparent 80%)",
                 }}
               />
               {submitting ? (
@@ -316,7 +314,7 @@ export function AuthForm({ onSuccess, intro, bare = false }: AuthFormProps) {
                   <button
                     type="button"
                     onClick={() => switchMode("signup")}
-                    className="text-violet-400 font-medium hover:text-violet-300 transition-colors hover:underline underline-offset-2"
+                    className="text-[var(--kg-accent)] font-medium hover:underline transition-colors underline-offset-2"
                     data-testid="link-switch-signup"
                   >
                     Sign up
@@ -328,7 +326,7 @@ export function AuthForm({ onSuccess, intro, bare = false }: AuthFormProps) {
                   <button
                     type="button"
                     onClick={() => switchMode("login")}
-                    className="text-violet-400 font-medium hover:text-violet-300 transition-colors hover:underline underline-offset-2"
+                    className="text-[var(--kg-accent)] font-medium hover:underline transition-colors underline-offset-2"
                     data-testid="link-switch-login"
                   >
                     Sign in
@@ -360,7 +358,7 @@ export function AuthForm({ onSuccess, intro, bare = false }: AuthFormProps) {
         className="relative rounded-2xl p-7"
         style={{
           background: "rgba(14,14,22,0.72)",
-          border: "1px solid rgba(168,85,247,0.18)",
+          border: "1px solid rgba(110,231,168,0.18)",
           backdropFilter: "blur(32px)",
           WebkitBackdropFilter: "blur(32px)",
           boxShadow:
@@ -373,7 +371,7 @@ export function AuthForm({ onSuccess, intro, bare = false }: AuthFormProps) {
           className="pointer-events-none absolute top-0 left-6 right-6 h-px"
           style={{
             background:
-              "linear-gradient(90deg, transparent, rgba(168,85,247,0.6) 40%, rgba(168,85,247,0.6) 60%, transparent)",
+              "linear-gradient(90deg, transparent, rgba(110,231,168,0.6) 40%, rgba(110,231,168,0.6) 60%, transparent)",
           }}
         />
         {inner}

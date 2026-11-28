@@ -1,0 +1,575 @@
+import { useMemo, useState } from "react";
+import { useLocation } from "wouter";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  Check,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Loader2,
+  Lock,
+  Pause,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+  Zap,
+} from "lucide-react";
+import { adminApi, type Provider } from "@/lib/admin-api";
+import { cn } from "@/lib/utils";
+
+/**
+ * Keyring — one masked key per provider.
+ *
+ * Reads and writes the workspace's real provider rows through the admin API:
+ * keys go in encrypted, only a server-side mask ever comes back.
+ */
+
+interface KeySlot {
+  key: string;
+  name: string;
+  slug: string;
+  glyph: string;
+  hint: string;
+  placeholder: string;
+  baseUrl: string;
+  defaultModel: string;
+  models: string[];
+  docs: string;
+}
+
+const SLOTS: KeySlot[] = [
+  {
+    key: "anthropic",
+    name: "Anthropic",
+    slug: "anthropic",
+    glyph: "A",
+    hint: "Claude models answer here",
+    placeholder: "sk-ant-…",
+    baseUrl: "https://api.anthropic.com/v1",
+    defaultModel: "claude-sonnet-4-6",
+    models: ["claude-sonnet-4-6", "claude-haiku-4-5", "claude-opus-4-6"],
+    docs: "console.anthropic.com → API keys",
+  },
+  {
+    key: "openai",
+    name: "OpenAI",
+    slug: "openai",
+    glyph: "O",
+    hint: "GPT models answer here",
+    placeholder: "sk-…",
+    baseUrl: "https://api.openai.com/v1",
+    defaultModel: "gpt-4o",
+    models: ["gpt-4o", "openai/gpt-oss-120b:free"],
+    docs: "platform.openai.com → API keys",
+  },
+  {
+    key: "gemini",
+    name: "Google Gemini",
+    slug: "gemini",
+    glyph: "G",
+    hint: "Gemini models answer here",
+    placeholder: "AIza…",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    defaultModel: "google/gemini-2.5-flash",
+    models: [
+      "google/gemini-2.5-flash",
+      "google/gemini-2.5-pro",
+      "google/gemini-1.5-flash",
+    ],
+    docs: "aistudio.google.com → Get API key",
+  },
+];
+
+function findBySlot(providers: Provider[], slot: KeySlot) {
+  return providers.find(
+    (p) =>
+      p.providerName === slot.key ||
+      (slot.key === "gemini" && p.providerName === "google")
+  );
+}
+
+type TestState =
+  | { status: "idle" }
+  | { status: "testing" }
+  | { status: "ok"; message: string }
+  | { status: "fail"; message: string };
+
+function StatusChip({ provider }: { provider?: Provider }) {
+  if (!provider) {
+    return (
+      <span className="kg-mono inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--kg-line)] px-2 py-1 text-[9.5px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+        <span className="h-1 w-1 rounded-full bg-[var(--kg-faint)]" aria-hidden />
+        Not configured
+      </span>
+    );
+  }
+  if (!provider.isActive) {
+    return (
+      <span className="kg-mono inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--kg-warn)]/30 px-2 py-1 text-[9.5px] uppercase tracking-[0.14em] text-[var(--kg-warn)]">
+        <Pause className="h-3 w-3" aria-hidden />
+        Paused
+      </span>
+    );
+  }
+  return (
+    <span className="kg-mono inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--kg-accent-line)] px-2 py-1 text-[9.5px] uppercase tracking-[0.14em] text-[var(--kg-accent)]">
+      <span className="kg-live h-1 w-1 rounded-full bg-[var(--kg-accent)]" aria-hidden />
+      Key set
+    </span>
+  );
+}
+
+function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provider }) {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [reveal, setReveal] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [testState, setTestState] = useState<TestState>({ status: "idle" });
+
+  const inputId = `key-${slot.key}`;
+
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: ["admin2", "providers"] });
+
+  const save = useMutation({
+    mutationFn: async (apiKey: string) => {
+      if (!provider) {
+        return adminApi.providers.create({
+          providerName: slot.key,
+          label: slot.name,
+          baseUrl: slot.baseUrl,
+          defaultModel: slot.defaultModel,
+          models: slot.models,
+          isActive: true,
+          notes: "",
+          apiKey,
+        });
+      }
+      if (provider.isActive === false) {
+        await adminApi.providers.toggle(provider.id);
+      }
+      await adminApi.providers.rotate(provider.id, apiKey);
+      return provider;
+    },
+    onSuccess: async () => {
+      setDraft("");
+      setReveal(false);
+      setEditing(false);
+      setTestState({ status: "idle" });
+      await refresh();
+    },
+    onError: (e) => {
+      setError(e instanceof Error ? e.message : "Could not save the key");
+    },
+  });
+
+  const toggle = useMutation({
+    mutationFn: () => adminApi.providers.toggle(provider!.id),
+    onSuccess: refresh,
+    onError: (e) =>
+      setTestState({
+        status: "fail",
+        message: e instanceof Error ? e.message : "Could not change the state",
+      }),
+  });
+
+  const runTest = useMutation({
+    mutationFn: () => adminApi.providers.test(provider!.id),
+    onMutate: () => setTestState({ status: "testing" }),
+    onSuccess: (r) =>
+      setTestState(
+        r.ok
+          ? { status: "ok", message: r.status ? `Reachable · HTTP ${r.status}` : "Reachable" }
+          : { status: "fail", message: r.error ?? `HTTP ${r.status ?? "error"}` }
+      ),
+    onError: (e) =>
+      setTestState({
+        status: "fail",
+        message: e instanceof Error ? e.message : "Test failed",
+      }),
+  });
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const value = draft.trim();
+    if (value.length < 16) {
+      setError("That looks too short for an API key — paste the full value.");
+      return;
+    }
+    setError(null);
+    save.mutate(value);
+  };
+
+  const masked = provider?.apiKeyMasked ?? null;
+  const configured = Boolean(provider);
+
+  return (
+    <section
+      aria-labelledby={`${inputId}-title`}
+      className="rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)]"
+    >
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--kg-line)] px-4 py-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span
+            className={cn(
+              "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] border text-[12px] font-semibold",
+              configured
+                ? "border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)] text-[var(--kg-accent)]"
+                : "border-[var(--kg-line-strong)] text-[var(--kg-faint)]"
+            )}
+            aria-hidden
+          >
+            {slot.glyph}
+          </span>
+          <div className="min-w-0">
+            <h2 id={`${inputId}-title`} className="text-[14px] font-medium text-[var(--kg-text)]">
+              {slot.name}
+            </h2>
+            <p className="kg-mono mt-0.5 truncate text-[10.5px] text-[var(--kg-faint)]">
+              {slot.slug} · {slot.hint}
+            </p>
+          </div>
+        </div>
+        <StatusChip provider={provider} />
+      </div>
+
+      <div className="space-y-3 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <KeyRound className="h-3.5 w-3.5 shrink-0 text-[var(--kg-faint)]" aria-hidden />
+            <span
+              className={cn(
+                "kg-mono truncate text-[12px]",
+                masked ? "tracking-[0.08em] text-[var(--kg-muted)]" : "text-[var(--kg-faint)]"
+              )}
+            >
+              {masked ?? "No key stored"}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setEditing((v) => !v);
+              setError(null);
+            }}
+            className="kg-btn kg-focus min-h-[36px] px-3 text-[11px] uppercase tracking-[0.1em]"
+            aria-expanded={editing}
+            aria-controls={`${inputId}-form`}
+          >
+            {masked ? "Change" : "Add key"}
+          </button>
+        </div>
+
+        {editing && (
+          <form
+            id={`${inputId}-form`}
+            onSubmit={submit}
+            className="kg-enter space-y-2 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] bg-[#0d0f12] p-3"
+          >
+            <label
+              htmlFor={inputId}
+              className="kg-mono block text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]"
+            >
+              New key · {slot.slug}
+            </label>
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <input
+                  id={inputId}
+                  name={inputId}
+                  type={reveal ? "text" : "password"}
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={draft}
+                  onChange={(e) => {
+                    setDraft(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder={slot.placeholder}
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={`${inputId}-help`}
+                  className="kg-field pr-11"
+                />
+                <button
+                  type="button"
+                  onClick={() => setReveal((v) => !v)}
+                  aria-label={reveal ? "Hide key" : "Show key"}
+                  className="kg-focus absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] hover:text-[var(--kg-text)]"
+                >
+                  {reveal ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={save.isPending}
+                className="kg-btn kg-btn-primary kg-focus shrink-0 px-4"
+              >
+                {save.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                ) : (
+                  <Check className="h-4 w-4" aria-hidden />
+                )}
+                Save
+              </button>
+            </div>
+            {error ? (
+              <p id={`${inputId}-help`} role="alert" className="text-[11px] text-[var(--kg-danger)]">
+                {error}
+              </p>
+            ) : (
+              <p id={`${inputId}-help`} className="text-[11px] leading-relaxed text-[var(--kg-faint)]">
+                Get it at {slot.docs}. Stored encrypted server-side; the browser
+                only ever sees a mask.
+              </p>
+            )}
+          </form>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--kg-line)] pt-2.5">
+          <p className="kg-mono truncate text-[10px] text-[var(--kg-faint)]" title={provider?.baseUrl ?? slot.baseUrl}>
+            {provider?.baseUrl ?? slot.baseUrl}
+          </p>
+          <div className="flex items-center gap-1.5">
+            {provider && (
+              <button
+                type="button"
+                onClick={() => runTest.mutate()}
+                disabled={!provider.isActive || testState.status === "testing"}
+                className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
+              >
+                {testState.status === "testing" ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Zap className="h-3.5 w-3.5" aria-hidden />
+                )}
+                Test
+              </button>
+            )}
+            {provider && (
+              <button
+                type="button"
+                onClick={() => toggle.mutate()}
+                disabled={toggle.isPending}
+                className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
+                aria-label={provider.isActive ? `Pause ${slot.name}` : `Resume ${slot.name}`}
+              >
+                {provider.isActive ? (
+                  <Pause className="h-3.5 w-3.5" aria-hidden />
+                ) : (
+                  <Play className="h-3.5 w-3.5" aria-hidden />
+                )}
+                {provider.isActive ? "Pause" : "Resume"}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {testState.status !== "idle" && testState.status !== "testing" && (
+          <p
+            role="status"
+            className={cn(
+              "kg-mono flex items-center gap-1.5 text-[10.5px]",
+              testState.status === "ok" ? "text-[var(--kg-accent)]" : "text-[var(--kg-danger)]"
+            )}
+          >
+            <span
+              className={cn(
+                "h-1 w-1 rounded-full",
+                testState.status === "ok" ? "bg-[var(--kg-accent)]" : "bg-[var(--kg-danger)]"
+              )}
+              aria-hidden
+            />
+            {testState.message}
+          </p>
+        )}
+
+        {provider && (
+          <p className="kg-mono text-[10px] text-[var(--kg-faint)]">
+            default model <span className="text-[var(--kg-muted)]">{provider.defaultModel}</span>
+            {" · "}
+            {provider.models.length} model{provider.models.length === 1 ? "" : "s"}
+          </p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function KeyCardSkeleton() {
+  return (
+    <div
+      aria-hidden
+      className="animate-pulse rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)] p-4"
+    >
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="h-8 w-8 rounded-[var(--kg-radius-sm)] bg-[var(--kg-surface-2)]" />
+          <div className="space-y-1.5">
+            <div className="h-3 w-24 rounded bg-[var(--kg-surface-2)]" />
+            <div className="h-2.5 w-32 rounded bg-[var(--kg-surface-2)]" />
+          </div>
+        </div>
+        <div className="h-5 w-16 rounded bg-[var(--kg-surface-2)]" />
+      </div>
+      <div className="mt-4 h-9 w-full rounded bg-[var(--kg-surface-2)]" />
+    </div>
+  );
+}
+
+export default function KeysPage() {
+  const [, setLocation] = useLocation();
+  const me = useQuery({
+    queryKey: ["admin2", "me"],
+    queryFn: adminApi.me,
+    retry: false,
+  });
+  const providers = useQuery({
+    queryKey: ["admin2", "providers"],
+    queryFn: adminApi.providers.list,
+    retry: false,
+    enabled: me.isSuccess,
+  });
+
+  const denial = me.error instanceof Error ? me.error.message : null;
+  const needsSignIn = denial === "Not authenticated" || denial === "Session expired";
+  const forbidden = Boolean(denial) && !needsSignIn;
+
+  const configuredCount = useMemo(() => {
+    if (!providers.data) return 0;
+    return SLOTS.filter((slot) => Boolean(findBySlot(providers.data, slot))).length;
+  }, [providers.data]);
+
+  return (
+    <main className="kg relative min-h-dvh overflow-x-hidden">
+      <div className="kg-grid pointer-events-none absolute inset-0" aria-hidden />
+
+      <div className="relative mx-auto w-full max-w-[960px] px-4 pb-16 pt-5 sm:px-6">
+        <header className="flex items-center justify-between gap-3">
+          <button
+            onClick={() => setLocation("/")}
+            className="kg-btn kg-btn-ghost kg-focus px-3"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            Chat
+          </button>
+          <span className="kg-eyebrow hidden sm:inline">Pit · keyring</span>
+          <a
+            href="/admin2/providers"
+            className="kg-link kg-focus kg-mono inline-flex min-h-[44px] items-center text-[10px] uppercase tracking-[0.14em]"
+          >
+            All providers
+          </a>
+        </header>
+
+        <div className="mt-8 space-y-3">
+          <p className="kg-eyebrow">Bring your own key</p>
+          <h1 className="text-[clamp(1.7rem,4.6vw,2.4rem)] font-semibold leading-[1.1] tracking-[-0.03em] text-white">
+            Your keys, your models.
+          </h1>
+          <p className="max-w-[58ch] text-[14px] leading-relaxed text-[var(--kg-muted)]">
+            One key per provider is enough to unlock every model that provider
+            serves. Paste it once — Pit encrypts it server-side, masks it here,
+            and routes your chats with it.
+          </p>
+        </div>
+
+        <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-[var(--kg-line)] py-3">
+          <p className="kg-mono flex items-center gap-2 text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+            <Lock className="h-3 w-3" aria-hidden />
+            AES-256-GCM at rest
+          </p>
+          <p className="kg-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+            {providers.isLoading
+              ? "Reading keyring…"
+              : `${configuredCount}/${SLOTS.length} providers configured`}
+          </p>
+          <p className="kg-mono ml-auto text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+            never exposed to the browser
+          </p>
+        </div>
+
+        <div className="mt-6 grid gap-3">
+          {me.isLoading || (me.isSuccess && providers.isLoading) ? (
+            <>
+              <KeyCardSkeleton />
+              <KeyCardSkeleton />
+              <KeyCardSkeleton />
+            </>
+          ) : needsSignIn || forbidden ? (
+            <div className="rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)] p-6">
+              <div className="flex items-start gap-3">
+                <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--kg-warn)]" aria-hidden />
+                <div className="space-y-2">
+                  <h2 className="text-[15px] font-medium text-[var(--kg-text)]">
+                    {needsSignIn ? "Sign in to open the keyring" : "Owner access required"}
+                  </h2>
+                  <p className="max-w-[52ch] text-[13px] leading-relaxed text-[var(--kg-muted)]">
+                    {needsSignIn
+                      ? "Provider keys belong to the workspace owner. Sign in with the owner account to add or rotate them."
+                      : `This account cannot manage keys: ${denial}. Ask the workspace owner to grant access, then reload.`}
+                  </p>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {needsSignIn && (
+                      <a href="/login" className="kg-btn kg-btn-primary kg-focus">
+                        Sign in
+                      </a>
+                    )}
+                    {forbidden && (
+                      <button
+                        onClick={() => {
+                          me.refetch();
+                          providers.refetch();
+                        }}
+                        className="kg-btn kg-focus"
+                      >
+                        <RefreshCw className="h-4 w-4" aria-hidden />
+                        Try again
+                      </button>
+                    )}
+                    <button onClick={() => setLocation("/")} className="kg-btn kg-btn-ghost kg-focus">
+                      Back to chat
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : providers.isError ? (
+            <div className="rounded-[var(--kg-radius)] border border-[var(--kg-danger)]/30 bg-[var(--kg-surface)] p-6">
+              <h2 className="text-[15px] font-medium text-[var(--kg-text)]">Could not load keys</h2>
+              <p role="alert" className="mt-1 text-[13px] text-[var(--kg-muted)]">
+                {providers.error instanceof Error ? providers.error.message : "Unknown error"}
+              </p>
+              <button onClick={() => providers.refetch()} className="kg-btn kg-focus mt-4">
+                <RefreshCw className="h-4 w-4" aria-hidden />
+                Retry
+              </button>
+            </div>
+          ) : (
+            SLOTS.map((slot) => (
+              <ProviderKeyCard
+                key={slot.key}
+                slot={slot}
+                provider={findBySlot(providers.data ?? [], slot)}
+              />
+            ))
+          )}
+        </div>
+
+        {providers.isSuccess && configuredCount === 0 && (
+          <p className="mt-4 text-[12.5px] leading-relaxed text-[var(--kg-muted)]">
+            No provider has a key yet. Add one above — the matching models appear
+            in the chat's model rail right away.
+          </p>
+        )}
+
+        <footer className="mt-10 border-t border-[var(--kg-line)] pt-4">
+          <p className="kg-mono text-[10px] uppercase leading-relaxed tracking-[0.12em] text-[var(--kg-faint)]">
+            Pit never logs a key · rotate any time · pauses take effect on the next message
+          </p>
+        </footer>
+      </div>
+    </main>
+  );
+}

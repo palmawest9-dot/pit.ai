@@ -13,6 +13,7 @@ import PublicPromptPage from "@/pages/public-prompt";
 import PublicPromptFeedPage from "@/pages/public-prompt-feed";
 import MessagesPage from "@/pages/messages";
 import DashboardPage from "@/pages/dashboard";
+import KeysPage from "@/pages/keys";
 import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { AuthModalProvider } from "@/lib/auth-modal-context";
 import { AuthModal } from "@/components/auth-modal";
@@ -63,6 +64,7 @@ function Router() {
   return (
     <Switch>
       <Route path="/" component={Home} />
+      <Route path="/keys" component={KeysPage} />
       <Route path="/login" component={Home} />
       <Route path="/signup" component={Home} />
       <Route path="/c/:id" component={Home} />
