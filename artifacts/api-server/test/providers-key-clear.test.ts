@@ -2,10 +2,22 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import net from "node:net";
+import http from "node:http";
 import { spawn, type ChildProcess } from "node:child_process";
 import { eq } from "drizzle-orm";
-import { db, pool, users, sessions, aiProviders, adminUsers } from "@workspace/db";
+import {
+  db,
+  pool,
+  users,
+  sessions,
+  aiProviders,
+  adminUsers,
+  chatbotsConfig,
+  conversations,
+  messages,
+} from "@workspace/db";
 import { decryptKey, encryptKey } from "../src/lib/crypto.js";
+import { filterModelsForProvider } from "../src/lib/model-catalogue.js";
 import {
   modelFamily,
   resolveKeyedProviderForModel,
@@ -49,6 +61,7 @@ let ownerUserId: number;
 let routerRowId: number | null = null;
 let routerPrev: { apiKeyEncrypted: string | null; models: string[]; isActive: boolean } | null = null;
 const byokRowIds: number[] = [];
+const pollutedIds: number[] = [];
 let openrouterKeyPrev: { id: number; apiKeyEncrypted: string | null; isActive: boolean } | null = null;
 let openrouterModelsPrev: { id: number; models: string[] } | null = null;
 
@@ -140,6 +153,7 @@ before(async () => {
 after(async () => {
   if (providerId) await db.delete(aiProviders).where(eq(aiProviders.id, providerId));
   for (const id of byokRowIds) await db.delete(aiProviders).where(eq(aiProviders.id, id));
+  for (const id of pollutedIds) await db.delete(aiProviders).where(eq(aiProviders.id, id));
   // Undo the BYOK tests' edits first; the router restore below then puts the
   // row back exactly as it was before this run.
   if (openrouterKeyPrev) {
@@ -373,3 +387,321 @@ test("the picker feed carries every keyed provider, including ones outside the k
   assert.ok(groq, "a BYOK row holding a key was missing from the picker feed");
   assert.deepEqual(groq.models, ["llama-3.3-70b-versatile"]);
 });
+// ── Catalogue: a brand row offers only the models that brand really ships ──
+
+test("the catalogue drops invented ids and ids from another provider", () => {
+  // Exactly the list the xpiki key returned on the Anthropic row.
+  const listed = [
+    "claude-sonnet-4-6",
+    "claude-opus-4-5",
+    "claude-haiku-4-5",
+    "claude-fable-5",
+    "claude-fable-5-1",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+    "gpt-5.6-luna",
+    "gpt-5.6-sol",
+    "gpt-5.6-terra",
+    "gpt-6-luna",
+    "gpt-6-sol",
+    "gpt-6.1-sol",
+    "gpt-6.1-terra",
+  ];
+  assert.deepEqual(filterModelsForProvider("anthropic", listed), [
+    "claude-sonnet-4-6",
+    "claude-opus-4-5",
+    "claude-haiku-4-5",
+  ]);
+  // Release-date and namespaced spellings of a real id are the same model.
+  assert.deepEqual(
+    filterModelsForProvider("anthropic", ["claude-sonnet-4-5-20250929", "anthropic/claude-opus-4-6"]),
+    ["claude-sonnet-4-5-20250929", "anthropic/claude-opus-4-6"]
+  );
+  // A row that is not one of the native brands (OpenRouter, any BYOK gateway)
+  // legitimately lists anything and is never filtered.
+  assert.deepEqual(filterModelsForProvider("openrouter", ["gpt-5.6-sol"]), ["gpt-5.6-sol"]);
+});
+
+test("models copied onto a brand row before the filter reach the picker feed clean", async () => {
+  const [row] = await db
+    .insert(aiProviders)
+    .values({
+      providerName: "anthropic",
+      label: "Test polluted Anthropic",
+      baseUrl: "https://api.anthropic.com",
+      defaultModel: "gpt-5.6-sol",
+      models: ["claude-sonnet-4-6", "gpt-5.6-sol", "claude-fable-5", "claude-opus-5"],
+      isActive: true,
+      apiKeyEncrypted: encryptKey(`anth-test-key-${crypto.randomBytes(6).toString("hex")}`),
+    })
+    .returning({ id: aiProviders.id });
+  pollutedIds.push(row.id);
+
+  const res = await fetch(`${BASE}/api/admin2/providers/models`, { headers: { cookie: COOKIE } });
+  assert.equal(res.status, 200);
+  const feed = (await res.json()) as Array<{ providerName: string; models: string[]; defaultModel: string }>;
+  const mine = feed.find((p) => p.providerName === "anthropic" && p.models.includes("claude-sonnet-4-6"));
+  assert.ok(mine, "the polluted row was missing from the feed");
+  assert.deepEqual(mine.models, ["claude-sonnet-4-6"]);
+  // A default model that is not real is not offered either.
+  assert.equal(mine.defaultModel, "claude-sonnet-4-6");
+  await db.delete(aiProviders).where(eq(aiProviders.id, row.id));
+});
+
+test("availability lists only providers that hold a key", async () => {
+  const keyed = await db
+    .insert(aiProviders)
+    .values({
+      providerName: "mockavail",
+      label: "Test keyed",
+      baseUrl: "http://127.0.0.1:9/v1",
+      defaultModel: "",
+      models: ["m1"],
+      isActive: true,
+      apiKeyEncrypted: encryptKey(`avail-test-key-${crypto.randomBytes(6).toString("hex")}`),
+    })
+    .returning({ id: aiProviders.id });
+  const keyless = await db
+    .insert(aiProviders)
+    .values({
+      providerName: "mockkeyless",
+      label: "Test keyless",
+      baseUrl: "http://127.0.0.1:9/v1",
+      defaultModel: "",
+      models: ["m2"],
+      isActive: true,
+    })
+    .returning({ id: aiProviders.id });
+  pollutedIds.push(keyed[0].id, keyless[0].id);
+
+  const res = await fetch(`${BASE}/api/admin2/providers/availability`, { headers: { cookie: COOKIE } });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { providers: string[]; env: string[] };
+  assert.ok(body.providers.includes("mockavail"), "a keyed provider was not listed as available");
+  assert.ok(!body.providers.includes("mockkeyless"), "a keyless provider was listed as available");
+  assert.ok(Array.isArray(body.env));
+
+  await db.delete(aiProviders).where(eq(aiProviders.id, keyed[0].id));
+  await db.delete(aiProviders).where(eq(aiProviders.id, keyless[0].id));
+});
+
+// ── Test button: a rejected key is a failure, and a keyless row is not probed ──
+
+test("a 401 from the provider is reported as a failure, not as reachable", async () => {
+  const upstream = await startMock({ status: 401, models: [] });
+  const [row] = await db
+    .insert(aiProviders)
+    .values({
+      providerName: "mock401",
+      label: "Test 401",
+      baseUrl: upstream.baseUrl,
+      defaultModel: "",
+      models: ["m"],
+      isActive: true,
+      apiKeyEncrypted: encryptKey(`bad-test-key-${crypto.randomBytes(6).toString("hex")}`),
+    })
+    .returning({ id: aiProviders.id });
+  pollutedIds.push(row.id);
+
+  const res = await fetch(`${BASE}/api/admin2/providers/${row.id}/test`, {
+    method: "POST",
+    headers: { cookie: COOKIE },
+  });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { ok: boolean; status?: number; error?: string };
+  assert.equal(body.ok, false, "a 401 was reported as a successful test");
+  assert.equal(body.status, 401);
+  assert.match(String(body.error), /401/);
+
+  await upstream.close();
+  await db.delete(aiProviders).where(eq(aiProviders.id, row.id));
+});
+
+test("a provider with no key is not probed at all", async () => {
+  const upstream = await startMock({ status: 200, models: ["m"] });
+  const [row] = await db
+    .insert(aiProviders)
+    .values({
+      providerName: "mocknokey",
+      label: "Test no key",
+      baseUrl: upstream.baseUrl,
+      defaultModel: "",
+      models: [],
+      isActive: true,
+    })
+    .returning({ id: aiProviders.id });
+  pollutedIds.push(row.id);
+
+  const res = await fetch(`${BASE}/api/admin2/providers/${row.id}/test`, {
+    method: "POST",
+    headers: { cookie: COOKIE },
+  });
+  const body = (await res.json()) as { ok: boolean; noKey?: boolean; error?: string };
+  assert.equal(body.ok, false);
+  assert.equal(body.noKey, true);
+  assert.match(String(body.error), /no key/i);
+  assert.equal(upstream.requests.length, 0, "a keyless provider was probed anyway");
+
+  await upstream.close();
+  await db.delete(aiProviders).where(eq(aiProviders.id, row.id));
+});
+
+// ── The model picked in a chat decides who answers (BUG: Claude answered GPT-4o) ──
+
+test("the conversation's model wins over the chatbot's, and its own key serves it", async () => {
+  const answerer = await startMock({ status: 200, models: ["gpt-4o"], reply: "mock-reply" });
+  const decoy = await startMock({ status: 500, models: [] });
+
+  const [answerRow] = await db
+    .insert(aiProviders)
+    .values({
+      providerName: "mockanswer",
+      label: "Test answerer",
+      baseUrl: answerer.baseUrl,
+      defaultModel: "gpt-4o",
+      models: ["gpt-4o"],
+      isActive: true,
+      apiKeyEncrypted: encryptKey(`answer-key-${crypto.randomBytes(6).toString("hex")}`),
+    })
+    .returning({ id: aiProviders.id });
+  const [decoyRow] = await db
+    .insert(aiProviders)
+    .values({
+      providerName: "mockdecoy",
+      label: "Test pinned chatbot provider",
+      baseUrl: decoy.baseUrl,
+      defaultModel: "decoy-model",
+      models: [],
+      isActive: true,
+      apiKeyEncrypted: encryptKey(`decoy-key-${crypto.randomBytes(6).toString("hex")}`),
+    })
+    .returning({ id: aiProviders.id });
+  const slug = `test-precedence-${crypto.randomBytes(4).toString("hex")}`;
+  await db.insert(chatbotsConfig).values({
+    name: "Test precedence",
+    slug,
+    providerId: decoyRow.id,
+    model: "claude-sonnet-4-6",
+    systemPrompt: "",
+    isActive: true,
+  });
+  const [conv] = await db
+    .insert(conversations)
+    .values({ title: "Precedence", userId: ownerUserId, chatbotSlug: slug, model: "gpt-4o" })
+    .returning({ id: conversations.id });
+
+  try {
+    const res = await fetch(`${BASE}/api/anthropic/conversations/${conv.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: COOKIE },
+      body: JSON.stringify({ content: "which model are you?" }),
+    });
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.match(text, /mock-reply/, "the reply did not come from the model the chat picked");
+    assert.equal(answerer.requests.length, 1, "the picked model's provider was never called");
+    const chatBody = answerer.requests.find((r) => r.url.includes("chat/completions"))?.body as
+      | { model?: string }
+      | undefined;
+    assert.equal(chatBody?.model, "gpt-4o", "the provider was asked for the chatbot's model, not the chat's");
+    assert.equal(decoy.requests.length, 0, "the chatbot's pinned provider was used for a different model");
+  } finally {
+    await db.delete(messages).where(eq(messages.conversationId, conv.id));
+    await db.delete(conversations).where(eq(conversations.id, conv.id));
+    await db.delete(chatbotsConfig).where(eq(chatbotsConfig.slug, slug));
+    await answerer.close();
+    await decoy.close();
+    await db.delete(aiProviders).where(eq(aiProviders.id, answerRow.id));
+    await db.delete(aiProviders).where(eq(aiProviders.id, decoyRow.id));
+  }
+});
+
+test("a model with no key anywhere fails with the key to add, not silence", async () => {
+  const slug = `test-nokey-${crypto.randomBytes(4).toString("hex")}`;
+  await db.insert(chatbotsConfig).values({
+    name: "Test no key",
+    slug,
+    model: "claude-sonnet-4-6",
+    systemPrompt: "",
+    isActive: true,
+  });
+  const [conv] = await db
+    .insert(conversations)
+    .values({ title: "No key", userId: ownerUserId, chatbotSlug: slug, model: "gpt-4o" })
+    .returning({ id: conversations.id });
+  try {
+    const res = await fetch(`${BASE}/api/anthropic/conversations/${conv.id}/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: COOKIE },
+      body: JSON.stringify({ content: "hello" }),
+    });
+    assert.equal(res.status, 200);
+    const text = await res.text();
+    assert.match(text, /"error"/, "a keyless model produced no error event");
+    assert.match(text, /OpenAI API key/, "the error did not say which key to add");
+  } finally {
+    await db.delete(messages).where(eq(messages.conversationId, conv.id));
+    await db.delete(conversations).where(eq(conversations.id, conv.id));
+    await db.delete(chatbotsConfig).where(eq(chatbotsConfig.slug, slug));
+  }
+});
+
+// ── Helpers ──
+
+/**
+ * A local stand-in for a model provider. It answers `/models` (with any status)
+ * and streams one chat completion, so tests can watch which model a request
+ * carried without calling a real API.
+ */
+function startMock(opts: { status: number; models: string[]; reply?: string }): Promise<{
+  baseUrl: string;
+  close: () => Promise<void>;
+  requests: Array<{ url: string; body: unknown }>;
+}> {
+  return new Promise((resolve, reject) => {
+    const requests: Array<{ url: string; body: unknown }> = [];
+    const server = http.createServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += chunk));
+      req.on("end", () => {
+        let body: unknown = null;
+        try {
+          body = raw ? JSON.parse(raw) : null;
+        } catch {
+          body = raw;
+        }
+        requests.push({ url: req.url ?? "", body });
+        if ((req.url ?? "").includes("models")) {
+          if (opts.status !== 200) {
+            res.writeHead(opts.status, { "content-type": "application/json" });
+            res.end(JSON.stringify({ error: { message: "invalid x-api-key" } }));
+            return;
+          }
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ data: opts.models.map((id) => ({ id, object: "model" })) }));
+          return;
+        }
+        res.writeHead(200, { "content-type": "text/event-stream" });
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: opts.reply ?? "ok" } }] })}\n\n`);
+        res.write("data: [DONE]\n\n");
+        res.end();
+      });
+    });
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      resolve({
+        baseUrl: `http://127.0.0.1:${port}/v1`,
+        close: () =>
+          new Promise<void>((done) => {
+            server.close(() => done());
+          }),
+        requests,
+      });
+    });
+  });
+}

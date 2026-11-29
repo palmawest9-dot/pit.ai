@@ -39,6 +39,12 @@ export function useChatStream(conversationId: number | null) {
     if (conversationId) streamingStore.abort(conversationId);
   };
 
+  const streamError = conversationId ? streamingStore.getError(conversationId) : undefined;
+
+  const clearStreamError = () => {
+    if (conversationId) streamingStore.clearError(conversationId);
+  };
+
   const sendMessage = async (content: string, file: File | null = null) => {
     if (!conversationId) return;
 
@@ -46,6 +52,7 @@ export function useChatStream(conversationId: number | null) {
     const targetConvId = conversationId;
 
     lastMessageRef.current = { content, file };
+    streamingStore.clearError(targetConvId);
 
     // Build optimistic user message so it shows immediately.
     const messagesKey = getListAnthropicMessagesQueryKey(targetConvId);
@@ -121,44 +128,54 @@ export function useChatStream(conversationId: number | null) {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let accumulatedContent = "";
+      // SSE events can be split across reads: keep the tail until its "\n\n".
+      let buffer = "";
+
+      const handleEvent = (event: string) => {
+        if (!event.startsWith("data: ")) return;
+        let data: { content?: string; done?: boolean; error?: string };
+        try {
+          data = JSON.parse(event.slice(6));
+        } catch {
+          return; // a keep-alive or partial line, not an event
+        }
+        if (data.done) {
+          streamingStore.clearError(targetConvId);
+          queryClient.invalidateQueries({
+            queryKey: getGetAnthropicConversationQueryKey(targetConvId),
+          });
+          queryClient.invalidateQueries({
+            queryKey: getListAnthropicMessagesQueryKey(targetConvId),
+          });
+          return;
+        }
+        if (data.error) {
+          // Keep the reason on the message itself, not only in a flash toast.
+          streamingStore.setError(targetConvId, data.error);
+          showErrorToast(data.error);
+          queryClient.invalidateQueries({
+            queryKey: getListAnthropicMessagesQueryKey(targetConvId),
+          });
+          return;
+        }
+        if (data.content) {
+          accumulatedContent += data.content;
+          // Write content into the store; subscribers (any mounted component
+          // watching this convId) will re-render automatically.
+          streamingStore.append(targetConvId, accumulatedContent);
+        }
+      };
 
       while (true) {
         const { value, done } = await reader.read();
         if (done) break;
 
-        const chunk = decoder.decode(value, { stream: true });
-        const events = chunk.split("\n\n");
-
-        for (const event of events) {
-          if (!event.trim()) continue;
-          if (event.startsWith("data: ")) {
-            const dataStr = event.slice(6);
-            try {
-              const data = JSON.parse(dataStr);
-              if (data.done) {
-                queryClient.invalidateQueries({
-                  queryKey: getGetAnthropicConversationQueryKey(targetConvId),
-                });
-                queryClient.invalidateQueries({
-                  queryKey: getListAnthropicMessagesQueryKey(targetConvId),
-                });
-                break;
-              } else if (data.error) {
-                showErrorToast(data.error);
-                queryClient.invalidateQueries({
-                  queryKey: getListAnthropicMessagesQueryKey(targetConvId),
-                });
-                break;
-              } else if (data.content) {
-                accumulatedContent += data.content;
-                // Write content into the store; subscribers (any mounted component
-                // watching this convId) will re-render automatically.
-                streamingStore.append(targetConvId, accumulatedContent);
-              }
-            } catch {
-              // ignore partial chunk parse errors
-            }
-          }
+        buffer += decoder.decode(value, { stream: true });
+        let split = buffer.indexOf("\n\n");
+        while (split !== -1) {
+          handleEvent(buffer.slice(0, split));
+          buffer = buffer.slice(split + 2);
+          split = buffer.indexOf("\n\n");
         }
       }
     } catch (error) {
@@ -171,7 +188,10 @@ export function useChatStream(conversationId: number | null) {
       } else {
         console.error(error);
         queryClient.invalidateQueries({ queryKey: messagesKey });
-        showErrorToast("Failed to send message. Check your connection and try again.");
+        const reason =
+          "Failed to send message. Check your connection and try again.";
+        streamingStore.setError(targetConvId, reason);
+        showErrorToast(reason);
       }
     } finally {
       if (optimisticImageData) URL.revokeObjectURL(optimisticImageData);
@@ -180,5 +200,13 @@ export function useChatStream(conversationId: number | null) {
     }
   };
 
-  return { sendMessage, stopStreaming, isStreaming, streamedContent, streamingForConvId };
+  return {
+    sendMessage,
+    stopStreaming,
+    isStreaming,
+    streamedContent,
+    streamingForConvId,
+    streamError,
+    clearStreamError,
+  };
 }

@@ -22,6 +22,12 @@ type Session = {
 
 const sessions = new Map<number, Session>();
 const listeners = new Map<number, Set<() => void>>();
+/**
+ * Last failed send per conversation. Kept outside the session so the reason
+ * stays on screen after the stream ends (a 3-second toast is not an answer to
+ * "why did nothing happen?"), until the person sends again or dismisses it.
+ */
+const errors = new Map<number, string>();
 
 function notify(convId: number) {
   listeners.get(convId)?.forEach((cb) => cb());
@@ -62,6 +68,21 @@ export const streamingStore = {
   /** Remove the session (stream finished or errored). */
   end(convId: number): void {
     sessions.delete(convId);
+    notify(convId);
+  },
+
+  /** Remember why a send produced no reply, for this conversation. */
+  setError(convId: number, message: string): void {
+    errors.set(convId, message);
+    notify(convId);
+  },
+
+  getError(convId: number): string | undefined {
+    return errors.get(convId);
+  },
+
+  clearError(convId: number): void {
+    if (!errors.delete(convId)) return;
     notify(convId);
   },
 

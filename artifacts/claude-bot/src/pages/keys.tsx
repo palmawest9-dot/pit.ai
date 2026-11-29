@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -20,6 +20,7 @@ import {
 import { adminApi, type Provider } from "@/lib/admin-api";
 import { useAutoDiscoverModels, freeCount } from "@/lib/provider-models";
 import { cn } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
 
 /**
  * Keyring — one masked key per provider.
@@ -120,8 +121,47 @@ function findBySlot(providers: Provider[], slot: KeySlot) {
 type TestState =
   | { status: "idle" }
   | { status: "testing" }
-  | { status: "ok"; message: string; models: string[] }
-  | { status: "fail"; message: string };
+  | { status: "ok"; message: string; models: string[]; at?: number }
+  | { status: "fail"; message: string; at?: number };
+
+/**
+ * Test results survive a reload: the last probe of each provider is kept in this
+ * browser, so navigating away and back no longer wipes what the test found.
+ */
+const TEST_CACHE_KEY = "pit:provider-tests";
+
+function loadTestState(providerId: number): TestState {
+  try {
+    const raw = localStorage.getItem(`${TEST_CACHE_KEY}:${providerId}`);
+    if (!raw) return { status: "idle" };
+    const saved = JSON.parse(raw) as TestState;
+    return saved.status === "ok" || saved.status === "fail" ? saved : { status: "idle" };
+  } catch {
+    return { status: "idle" };
+  }
+}
+
+function storeTestState(providerId: number, state: TestState): void {
+  try {
+    if (state.status === "ok" || state.status === "fail") {
+      localStorage.setItem(`${TEST_CACHE_KEY}:${providerId}`, JSON.stringify(state));
+    } else {
+      localStorage.removeItem(`${TEST_CACHE_KEY}:${providerId}`);
+    }
+  } catch {
+    /* private mode: the result just does not outlive the page */
+  }
+}
+
+function testAge(at?: number): string {
+  if (!at) return "";
+  const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000));
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
+}
+
 
 function StatusChip({ provider }: { provider?: Provider }) {
   if (!provider?.apiKeyMasked) {
@@ -155,6 +195,17 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
   const [reveal, setReveal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testState, setTestState] = useState<TestState>({ status: "idle" });
+  const { toast } = useToast();
+  const hasKey = Boolean(provider?.apiKeyMasked);
+  const setTest = (next: TestState) => {
+    setTestState(next);
+    if (provider) storeTestState(provider.id, next);
+  };
+  // Hydrate the last probe of this provider once the row arrives.
+  useEffect(() => {
+    if (!provider?.id) return;
+    setTestState(loadTestState(provider.id));
+  }, [provider?.id]);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [autoState, setAutoState] = useState<
     | { status: "idle" }
@@ -167,7 +218,6 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["admin2", "providers"] });
-
   const save = useMutation({
     mutationFn: async (apiKey: string) => {
       const saved = !provider
@@ -226,9 +276,10 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
     mutationFn: () => adminApi.providers.toggle(provider!.id),
     onSuccess: refresh,
     onError: (e) =>
-      setTestState({
+      setTest({
         status: "fail",
         message: e instanceof Error ? e.message : "Could not change the state",
+        at: Date.now(),
       }),
   });
 
@@ -241,15 +292,21 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
       setEditing(false);
       setDraft("");
       setReveal(false);
-      setTestState({ status: "idle" });
+      setTest({ status: "idle" });
       setAutoState({ status: "removed" });
       await refresh();
+      toast({
+        title: `${slot.name} key removed`,
+        description: `Its models leave the picker and the chat header until a key is added again.`,
+        duration: 6000,
+      });
     },
     onError: (e) => {
       setConfirmRemove(false);
-      setTestState({
+      setTest({
         status: "fail",
         message: e instanceof Error ? e.message : "Could not remove the key",
+        at: Date.now(),
       });
     },
   });
@@ -257,20 +314,31 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
   const runTest = useMutation({
     mutationFn: () => adminApi.providers.test(provider!.id),
     onMutate: () => setTestState({ status: "testing" }),
-    onSuccess: (r) =>
-      setTestState(
+    onSuccess: (r) => {
+      const count = r.models?.length ?? 0;
+      const ignored = r.dropped ? ` · ${r.dropped} id${r.dropped === 1 ? "" : "s"} this provider does not ship ignored` : "";
+      setTest(
         r.ok
           ? {
               status: "ok",
-              message: r.status ? `Reachable · HTTP ${r.status}` : "Reachable",
+              message: `${r.status ? `Reachable · HTTP ${r.status}` : "Reachable"} · ${count} model${count === 1 ? "" : "s"}${ignored}`,
               models: r.models ?? [],
+              at: Date.now(),
             }
-          : { status: "fail", message: r.error ?? `HTTP ${r.status ?? "error"}` }
-      ),
+          : {
+              status: "fail",
+              message: r.noKey
+                ? "No key stored for this provider — save one first."
+                : `${r.error ?? `HTTP ${r.status ?? "error"}`}`,
+              at: Date.now(),
+            }
+      );
+    },
     onError: (e) =>
-      setTestState({
+      setTest({
         status: "fail",
         message: e instanceof Error ? e.message : "Test failed",
+        at: Date.now(),
       }),
   });
 
@@ -287,14 +355,18 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
     },
     onSuccess: async () => {
       await refresh();
-      setTestState((prev) =>
-        prev.status === "ok" ? { ...prev, message: `${prev.message} · models saved` } : prev
-      );
+      setTestState((prev) => {
+        if (prev.status !== "ok") return prev;
+        const next = { ...prev, message: `${prev.message} · models saved` };
+        storeTestState(provider!.id, next);
+        return next;
+      });
     },
     onError: (e) =>
-      setTestState({
+      setTest({
         status: "fail",
         message: e instanceof Error ? e.message : "Could not save the models",
+        at: Date.now(),
       }),
   });
 
@@ -535,16 +607,27 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
               <button
                 type="button"
                 onClick={() => runTest.mutate()}
-                disabled={!provider.isActive || testState.status === "testing"}
+                disabled={!provider.isActive || !hasKey || testState.status === "testing"}
                 data-testid={`button-test-${slot.key}`}
-                className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
+                title={
+                  !hasKey
+                    ? "No key configured for this provider — save a key first"
+                    : "List the models this key can reach"
+                }
+                aria-label={
+                  !hasKey ? `${slot.name}: no key configured, test disabled` : `Test the ${slot.name} key`
+                }
+                className={cn(
+                  "kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]",
+                  !hasKey && "cursor-not-allowed opacity-40"
+                )}
               >
                 {testState.status === "testing" ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
                 ) : (
                   <Zap className="h-3.5 w-3.5" aria-hidden />
                 )}
-                Test
+                {hasKey ? "Test" : "No key"}
               </button>
             )}
             {provider && (
@@ -583,6 +666,11 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                 aria-hidden
               />
               <span className="min-w-0 break-words">{testState.message}</span>
+              {testAge(testState.at) && (
+                <span className="ml-auto shrink-0 pl-2 text-[9.5px] uppercase tracking-[0.1em] text-[var(--kg-faint)]">
+                  {testAge(testState.at)}
+                </span>
+              )}
             </p>
 
             {testState.status === "ok" && testState.models.length > 0 && (
@@ -594,6 +682,23 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                   >
                     {testState.models.length} model
                     {testState.models.length === 1 ? "" : "s"} on this key
+                  </p>
+                  <p
+                    className="kg-mono text-[9.5px] leading-relaxed text-[var(--kg-faint)]"
+                    data-testid={`test-model-explainer-${slot.key}`}
+                  >
+                    {(() => {
+                      // The card counts the row (fixed + discovered); the test counts
+                      // what this key lists right now. Say which is which.
+                      const saved = provider?.models.length ?? 0;
+                      const fixed = (provider?.models ?? []).filter((m) => slot.models.includes(m)).length;
+                      const discovered = saved - fixed;
+                      const listed = testState.models.length;
+                      if (saved === listed) {
+                        return `${saved} saved = ${fixed} fixed + ${discovered} discovered; the key lists the same ${listed}.`;
+                      }
+                      return `${saved} saved on the card (${fixed} fixed + ${discovered} discovered) · the key lists ${listed} right now. Ids this provider does not ship are not saved.`;
+                    })()}
                   </p>
                   <button
                     type="button"
@@ -633,15 +738,17 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
 
             {testState.status === "ok" && testState.models.length === 0 && (
               <p className="kg-mono text-[10px] text-[var(--kg-faint)]">
-                No models returned — the key may be missing list permission.
+                The key answered but listed no models. Check that it may read the model list, or add
+                models by hand below.
               </p>
             )}
           </div>
         )}
 
-        {provider && (
+        {provider && provider.apiKeyMasked && (
           <p className="kg-mono text-[10px] text-[var(--kg-faint)]">
-            default model <span className="text-[var(--kg-muted)]">{provider.defaultModel}</span>
+            default model{" "}
+            <span className="text-[var(--kg-muted)]">{provider.defaultModel || "not set"}</span>
             {" · "}
             {(() => {
               const list = provider.models.length ? provider.models : slot.models;

@@ -103,6 +103,23 @@ export function ModelPicker({
         )}
       </div>
 
+      {models.length === 0 && (
+        <div className="px-3 py-4" data-testid="model-picker-empty">
+          <p className="text-[12px] leading-relaxed text-[var(--kg-muted)]">
+            No model can answer yet: every provider needs a key.
+          </p>
+          {onManageKeys && (
+            <button
+              type="button"
+              onClick={onManageKeys}
+              className="kg-btn kg-btn-primary kg-focus mt-2 min-h-[36px] px-3 text-[11px]"
+            >
+              Add a key
+            </button>
+          )}
+        </div>
+      )}
+
       {hasOpenRouterKey && !freeKey && (
         <button
           type="button"
@@ -178,7 +195,7 @@ export function ModelPicker({
                     className="kg-mono text-[10px] text-[var(--kg-faint)]"
                     data-testid="openrouter-free-count"
                   >
-                    {section.free} free of {section.total}
+                    {`${section.free} free of ${section.total}`}
                   </span>
                 ) : (
                   <span className="kg-mono text-[10px] text-[var(--kg-faint)]">

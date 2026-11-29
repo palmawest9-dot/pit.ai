@@ -6,7 +6,23 @@ import {
   Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Bookmark, KeyRound,
 } from "lucide-react";
 import { ModelPicker, providerLabel, type ModelOption } from "@/components/model-picker";
-import { useAvailableModels } from "@/lib/provider-models";
+import {
+  useAvailableModels,
+  modelKey,
+  modelFamily,
+  humanizeModelId,
+  lastUsedModel,
+  rememberModel,
+  type ModelFamily,
+} from "@/lib/provider-models";
+
+/** Picker section tag for a family, used when a model is shown outside the picker. */
+const FAMILY_TAG: Record<ModelFamily, string> = {
+  anthropic: "Claude",
+  openai: "GPT",
+  gemini: "Gemini",
+  openrouter: "Others",
+};
 import { useLocation } from "wouter";
 import {
   useGetAnthropicConversation,
@@ -619,7 +635,13 @@ function ModelRows({
 
 const GUEST_DRAFT_KEY = "pit_guest_draft";
 
-function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
+function WelcomeScreen({
+  onOpenSidebar,
+  sidebarOpen = true,
+}: {
+  onOpenSidebar: () => void;
+  sidebarOpen?: boolean;
+}) {
   const { status } = useAuth();
   const { requireAuth } = useAuthModal();
   // Restore any draft the guest had typed before signing in.
@@ -643,7 +665,8 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
     } catch {
       /* ignore */
     }
-    return DEFAULT_MODEL.id;
+    // A new chat starts on the model picked last, not back on the default.
+    return lastUsedModel() ?? DEFAULT_MODEL.id;
   });
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const availableModels = useAvailableModels(MODELS);
@@ -655,7 +678,8 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   const createConversation = useCreateAnthropicConversation();
   const isMobile = useIsMobile();
 
-  const selectedModel = availableModels.find((m) => m.id === welcomeModel) ?? DEFAULT_MODEL;
+  const selectedModel =
+    availableModels.find((m) => m.id === welcomeModel) ?? availableModels[0] ?? DEFAULT_MODEL;
 
   useEffect(() => {
     if (!modelMenuOpen || !isMobile) return;
@@ -726,6 +750,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
   };
 
   const sendNow = (content: string, model: string) => {
+    rememberModel(model);
     createConversation.mutate(
       { data: { title: content.slice(0, 60) } },
       {
@@ -785,13 +810,17 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
 
       {/* Top rail: navigation left, keyring right — always one glance away. */}
       <header className="relative z-20 flex items-center justify-between px-3 py-3 sm:px-5">
-        <button
-          onClick={onOpenSidebar}
-          aria-label="Open sidebar"
-          className="kg-btn kg-btn-ghost kg-focus w-11 px-0"
-        >
-          <Menu className="h-4 w-4" />
-        </button>
+        {!sidebarOpen && (
+          <button
+            onClick={onOpenSidebar}
+            aria-label="Open sidebar"
+            title="Open sidebar"
+            data-testid="open-sidebar"
+            className="kg-btn kg-btn-ghost kg-focus w-11 px-0"
+          >
+            <Menu className="h-4 w-4" />
+          </button>
+        )}
         <nav
           aria-label="Breadcrumb"
           className="kg-mono hidden items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[var(--kg-faint)] sm:flex"
@@ -845,6 +874,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
                 currentModelId={welcomeModel}
                 onSelect={(id) => {
                   setWelcomeModel(id);
+                  rememberModel(id);
                   setModelMenuOpen(false);
                 }}
                 onManageKeys={() => setLocation("/keys")}
@@ -1008,6 +1038,7 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
                 currentModelId={welcomeModel}
                 onSelect={(id) => {
                   setWelcomeModel(id);
+                  rememberModel(id);
                   setModelMenuOpen(false);
                 }}
                 onManageKeys={() => {
@@ -1028,11 +1059,14 @@ function WelcomeScreen({ onOpenSidebar }: { onOpenSidebar: () => void }) {
 interface ChatAreaProps {
   conversationId: number | null;
   onOpenSidebar: () => void;
+  /** Whether the sidebar is currently shown; drives the reopen control. */
+  sidebarOpen?: boolean;
 }
 
-export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
+export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: ChatAreaProps) {
   const [input, setInput] = useState("");
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [titleOpen, setTitleOpen] = useState(false);
   const availableModels = useAvailableModels(MODELS);
   const [pendingModelId, setPendingModelId] = useState<string | null>(null);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
@@ -1069,7 +1103,23 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
   });
 
   const updateConversation = useUpdateAnthropicConversation();
-  const { sendMessage, stopStreaming, isStreaming, streamedContent, streamingForConvId } = useChatStream(conversationId);
+  const { sendMessage, stopStreaming, isStreaming, streamedContent, streamingForConvId, streamError, clearStreamError } = useChatStream(conversationId);
+
+  // Why the last send produced no reply. A failed send leaves the person's
+  // message saved with nothing after it, so both cases show the same panel.
+  const lastMessage = messages?.[messages?.length ? messages.length - 1 : 0];
+  const orphanedUserMessage = !isStreaming && lastMessage?.role === "user";
+  const retryLastMessage = () => {
+    const content = lastMessage?.role === "user" ? lastMessage.content : "";
+    if (!content) return;
+    clearStreamError();
+    void sendMessage(content);
+  };
+  const failureReason = streamError
+    ? streamError
+    : orphanedUserMessage
+      ? "No reply was saved for that message. The model did not answer — retry, or check the key for this model on the Keys screen."
+      : null;
 
   // Modal state for "Save as prompt" — one dialog instance shared by every
   // assistant message in this conversation. We stash the source content here
@@ -1254,6 +1304,7 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
     if (!conversationId) return;
     setModelMenuOpen(false);
     setPendingModelId(model);
+    rememberModel(model);
 
     const queryKey = getGetAnthropicConversationQueryKey(conversationId);
     const snapshot = queryClient.getQueryData(queryKey);
@@ -1277,14 +1328,24 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
     );
   };
 
-  const currentModel =
-    availableModels.find(
-      (m) => m.id === (pendingModelId ?? conversation?.model ?? "claude-sonnet-4-6")
-    ) ?? DEFAULT_MODEL;
+  const requestedModelId = pendingModelId ?? conversation?.model ?? DEFAULT_MODEL.id;
+  const chosenModel = availableModels.find(
+    (m) => m.id === requestedModelId || modelKey(m.id) === modelKey(requestedModelId)
+  );
+  // A chat stays on the model it was started with even after that provider's key
+  // is removed: the header shows it as unavailable instead of silently swapping.
+  const currentModel: ModelOption = chosenModel ?? {
+    id: requestedModelId,
+    label: humanizeModelId(requestedModelId).label,
+    shortLabel: humanizeModelId(requestedModelId).label,
+    desc: "",
+    tag: FAMILY_TAG[modelFamily(requestedModelId)],
+  };
+  const modelHasKey = Boolean(chosenModel);
 
   // ── Welcome / no conversation ──
   if (!conversationId) {
-    return <WelcomeScreen onOpenSidebar={onOpenSidebar} />;
+    return <WelcomeScreen onOpenSidebar={onOpenSidebar} sidebarOpen={sidebarOpen} />;
   }
 
   // ── Loading ──
@@ -1301,21 +1362,38 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
     <main className="kg flex h-dvh min-w-0 flex-1 flex-col">
       {/* ── Header: title left, model rail right ── */}
       <header className="pt-safe flex shrink-0 items-center gap-2 border-b border-[var(--kg-line)] bg-[var(--kg-bg-raise)] px-2 py-2 sm:px-3">
-        <button
-          onClick={onOpenSidebar}
-          aria-label="Open sidebar"
-          className="kg-focus flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)] lg:hidden"
-        >
-          <Menu className="h-4.5 w-4.5" />
-        </button>
+        {/* The reopen control lives in the chat header at every width: closing the
+            sidebar must never leave a chat without navigation. */}
+        {!sidebarOpen && (
+          <button
+            onClick={onOpenSidebar}
+            aria-label="Open sidebar"
+            title="Open sidebar"
+            data-testid="open-sidebar"
+            className="kg-focus flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
+          >
+            <Menu className="h-4.5 w-4.5" />
+          </button>
+        )}
 
         <div className="min-w-0 flex-1 px-1">
           <p className="kg-mono truncate text-[10px] uppercase tracking-[0.18em] text-[var(--kg-faint)]">
             Transcript
           </p>
-          <p className="truncate text-[13px] font-medium leading-tight text-[var(--kg-text)]">
+          <button
+            type="button"
+            onClick={() => setTitleOpen((v) => !v)}
+            title={conversation?.title || "Conversation"}
+            aria-expanded={titleOpen}
+            aria-label={`Chat title: ${conversation?.title || "Conversation"}. Click to show it in full.`}
+            data-testid="chat-title"
+            className={cn(
+              "kg-focus block w-full rounded-[3px] text-left text-[13px] font-medium leading-tight text-[var(--kg-text)]",
+              titleOpen ? "whitespace-normal break-words" : "truncate"
+            )}
+          >
             {conversation?.title || "Conversation"}
-          </p>
+          </button>
         </div>
 
         <button
@@ -1342,14 +1420,24 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
         >
           <span
             className={cn(
-              "h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--kg-accent)]",
+              "h-1.5 w-1.5 shrink-0 rounded-full",
+              modelHasKey ? "bg-[var(--kg-accent)]" : "bg-[var(--kg-danger)]",
               isStreaming && "kg-live"
             )}
             aria-hidden
           />
-          <span className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)] sm:inline">
-            {providerLabel(currentModel.tag)}
-          </span>
+          {modelHasKey ? (
+            <span className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)] sm:inline">
+              {providerLabel(currentModel.tag)}
+            </span>
+          ) : (
+            <span
+              className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-danger)] sm:inline"
+              title="No API key is configured for this provider — add one on the Keys screen"
+            >
+              No key
+            </span>
+          )}
           <span className="max-w-[130px] truncate text-[12.5px] font-medium text-[var(--kg-text)]">
             {currentModel.label}
           </span>
@@ -1532,11 +1620,43 @@ export function ChatArea({ conversationId, onOpenSidebar }: ChatAreaProps) {
                   )}
                 </div>
               </div>
+            )}            {/* A failed send leaves a saved message with no reply: say why, keep
+                it on screen, and offer a retry instead of a vanishing toast. */}
+            {failureReason && (
+              <div
+                role="alert"
+                data-testid="send-error"
+                className="flex flex-col gap-2 rounded-[var(--kg-radius)] border border-[var(--kg-danger)] bg-[var(--kg-surface)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <p className="text-[13px] leading-relaxed text-[var(--kg-text)]">
+                  <span className="mr-1.5 font-semibold text-[var(--kg-danger)]">No reply.</span>
+                  {failureReason}
+                </p>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={retryLastMessage}
+                    data-testid="retry-send"
+                    className="kg-btn kg-btn-ghost kg-focus min-h-[36px]"
+                  >
+                    Retry
+                  </button>
+                  {streamError && (
+                    <button
+                      type="button"
+                      onClick={clearStreamError}
+                      aria-label="Dismiss this error"
+                      className="kg-btn kg-btn-ghost kg-focus min-h-[36px]"
+                    >
+                      Dismiss
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
+
           </div>
         </div>
-
-        {/* Jump to latest floating button */}
         <AnimatePresence>
           {showJumpToLatest && (
             <motion.button

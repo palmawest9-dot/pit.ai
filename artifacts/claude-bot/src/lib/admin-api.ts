@@ -127,10 +127,15 @@ export const adminApi = {
       }),
     delete: (id: number) => request<void>(`/providers/${id}`, { method: "DELETE" }),
     test: (id: number) =>
-      request<{ ok: boolean; status?: number; error?: string; models?: string[]; modelCount?: number }>(
-        `/providers/${id}/test`,
-        { method: "POST" }
-      ),
+      request<{
+        ok: boolean;
+        status?: number;
+        error?: string;
+        noKey?: boolean;
+        models?: string[];
+        modelCount?: number;
+        dropped?: number;
+      }>(`/providers/${id}/test`, { method: "POST" }),
     discover: (id: number) =>
       request<{
         ok: boolean;
@@ -139,10 +144,14 @@ export const adminApi = {
         models: string[];
         modelCount: number;
         added: string[];
+        dropped?: number;
         saved: string[];
       }>(`/providers/${id}/discover`, { method: "POST" }),
     models: () =>
       request<ProviderModelFeed[]>("/providers/models"),
+    // Which families can answer at all: keyed rows plus the server's own env keys.
+    availability: () =>
+      request<{ providers: string[]; env: string[] }>("/providers/availability"),
     rotate: (id: number, newApiKey: string) =>
       request<{ ok: boolean; apiKeyMasked: string }>(`/providers/${id}/rotate`, {
         method: "POST", body: JSON.stringify({ newApiKey }),

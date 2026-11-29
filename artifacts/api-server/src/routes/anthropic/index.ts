@@ -12,6 +12,7 @@ import { normalizeProviderBaseUrl } from "../../lib/provider-url.js";
 import {
   anthropicClientFor,
   findKeyedProvider,
+  modelFamily,
   openAiClientFor,
   resolveKeyedProviderForModel,
   wireModelId,
@@ -362,10 +363,14 @@ router.post(
 
     // Resolve system prompt, active model, and provider from chatbot config (if linked)
     let systemPrompt = "";
-    let activeModel = conversation.model;
+    // The model chosen in the chat header is saved on the conversation and wins:
+    // the chatbot's model is only the default a new conversation starts from.
+    const chatModel = conversation.model?.trim() ?? "";
+    let activeModel = chatModel;
     let activeMaxTokens: number | null = null; // null = use model-native default
     let activeProvider: typeof aiProviders.$inferSelect | null = null;
     let fallbackProvider: typeof aiProviders.$inferSelect | null = null;
+    let chatbotModel = "";
 
     if (conversation.chatbotSlug) {
       const [chatbot] = await db
@@ -374,7 +379,8 @@ router.post(
         .where(eq(chatbotsConfig.slug, conversation.chatbotSlug));
       if (chatbot?.isActive) {
         systemPrompt = chatbot.systemPrompt.trim();
-        if (chatbot.model) activeModel = chatbot.model;
+        chatbotModel = chatbot.model?.trim() ?? "";
+        if (!activeModel) activeModel = chatbotModel;
         activeMaxTokens = chatbot.maxTokens;
 
         // Fetch primary provider for universal adapter
@@ -392,7 +398,11 @@ router.post(
 
     // A key the owner saved on /keys answers its own models even when no chatbot
     // links that provider. This is what makes a UI-added key work end to end.
-    if (!activeProvider) {
+    // When the chat picked a different model than the chatbot's, the pinned
+    // provider must not capture the request: route it to whoever serves that model.
+    if (chatModel && chatModel !== chatbotModel) {
+      activeProvider = await resolveKeyedProviderForModel(activeModel);
+    } else if (!activeProvider) {
       activeProvider = await resolveKeyedProviderForModel(activeModel);
     }
 
@@ -462,6 +472,18 @@ router.post(
     const oaiProvider  = activeProvider  && !isAnthropicNative(activeProvider)  ? activeProvider  : null;
     const oaiFallback  = fallbackProvider && !isAnthropicNative(fallbackProvider) ? fallbackProvider : null;
 
+    // A model no stored key can serve is a setup problem, not an outage. Say
+    // which key to add instead of calling a provider that answers 401 (or hangs)
+    // and leaving the message with no reply and no explanation.
+    const missingKeyError = (family: "anthropic" | "openai" | "gemini") =>
+      new Error(
+        family === "anthropic"
+          ? `Claude needs an Anthropic API key — save one on /keys. No Anthropic key is configured, so "${activeModel}" cannot answer.`
+          : family === "openai"
+            ? `GPT models need an OpenAI API key — save one on /keys. No OpenAI key is configured, so "${activeModel}" cannot answer.`
+            : `Gemini needs a Google AI key — save one on /keys. No Gemini key is configured, so "${activeModel}" cannot answer.`
+      );
+
     try {
       if (oaiProvider) {
         // ── Universal OpenAI-compatible adapter (non-Anthropic providers) ──
@@ -476,8 +498,11 @@ router.post(
             throw primaryErr;
           }
         }
-      } else if (CLAUDE_MODELS.has(activeModel) || isAnthropicNative(activeProvider)) {
+      } else if (modelFamily(activeModel) === "anthropic" || isAnthropicNative(activeProvider)) {
         // ── Claude via Anthropic SDK — supports both legacy (no provider) and DB-configured Anthropic providers ──
+        if (!activeProvider?.apiKeyEncrypted && !process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY) {
+          throw missingKeyError("anthropic");
+        }
         const claudeClient = activeProvider?.apiKeyEncrypted
           ? anthropicClientFor(activeProvider)
           : anthropicClient;
@@ -502,10 +527,12 @@ router.post(
             res.write(`data: ${JSON.stringify({ content: event.delta.text })}\n\n`);
           }
         }
-      } else if (activeModel.startsWith(OPENAI_PREFIX) && !OPENROUTER_FREE_MODELS.has(activeModel)) {
+      } else if (modelFamily(activeModel) === "openai" && !OPENROUTER_FREE_MODELS.has(activeModel)) {
         // ── Legacy: GPT-4o via Replit OpenAI integration ──
+        if (!process.env.AI_INTEGRATIONS_OPENAI_API_KEY) throw missingKeyError("openai");
         const oaiMessages = buildOaiMessages();
-        const openaiModel = activeModel.replace("openai/", "");
+        // `gpt-4o` and `openai/gpt-4o` are the same model on the wire.
+        const openaiModel = activeModel.includes("/") ? activeModel.split("/").pop()! : activeModel;
         const stream = await openaiReplitClient.chat.completions.create(
           { model: openaiModel, max_completion_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },
           { signal: clientClosed.signal },
@@ -517,9 +544,10 @@ router.post(
             res.write(`data: ${JSON.stringify({ content })}\n\n`);
           }
         }
-      } else if (activeModel.startsWith(GEMINI_PREFIX)) {
+      } else if (modelFamily(activeModel) === "gemini") {
         // ── Legacy: Gemini via Replit Gemini integration ──
-        const geminiModel = activeModel.replace(GEMINI_PREFIX, "");
+        if (!process.env.AI_INTEGRATIONS_GEMINI_API_KEY) throw missingKeyError("gemini");
+        const geminiModel = activeModel.includes("/") ? activeModel.split("/").pop()! : activeModel;
         const geminiHistory = allMessages.slice(0, -1).map((m) => ({
           role: (m.role === "assistant" ? "model" : "user") as "user" | "model",
           parts: [{ text: m.content }],

@@ -257,6 +257,38 @@ export function useOpenRouterKey(): { hasKey: boolean; tier: KeyTier } {
   return { hasKey: Boolean(entry), tier: entry?.tier ?? "unknown" };
 }
 
+/** Which provider family actually answers a model id (mirrors the server's routing). */
+export type ModelFamily = "anthropic" | "openai" | "gemini" | "openrouter";
+
+const LAST_MODEL_KEY = "pit:last-model";
+
+/** The model the person picked last, so a new chat starts where the last one left off. */
+export function lastUsedModel(): string | null {
+  try {
+    return localStorage.getItem(LAST_MODEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function rememberModel(id: string): void {
+  try {
+    localStorage.setItem(LAST_MODEL_KEY, id);
+  } catch {
+    /* private mode: the picker just falls back to the default */
+  }
+}
+
+export function modelFamily(id: string): ModelFamily {
+  const lower = id.trim().toLowerCase();
+  if (lower.endsWith(":free")) return "openrouter"; // free ids ride the OpenRouter key
+  const bare = lower.includes("/") ? lower.split("/").pop() ?? lower : lower;
+  if (bare.startsWith("claude")) return "anthropic";
+  if (bare.startsWith("gpt-") || bare.startsWith("chatgpt-") || /^o\d/.test(bare)) return "openai";
+  if (bare.startsWith("gemini")) return "gemini";
+  return "openrouter";
+}
+
 export function useAvailableModels(base: readonly ModelOption[]): ModelOption[] {
   const { status } = useAuth();
   useAutoDiscoverModels();
@@ -267,5 +299,23 @@ export function useAvailableModels(base: readonly ModelOption[]): ModelOption[] 
     retry: false,
     enabled: status === "authenticated",
   });
-  return useMemo(() => mergeModels(base, data ?? []), [base, data]);
+  // A seeded model is only offered while its family can answer: removing the
+  // OpenAI key has to take GPT-4o out of the rail, not leave a dead option.
+  const availability = useQuery({
+    queryKey: ["admin2", "providers", "availability"],
+    queryFn: () => adminApi.providers.availability(),
+    staleTime: 30_000,
+    retry: false,
+    enabled: status === "authenticated",
+  });
+  return useMemo(() => {
+    const merged = mergeModels(base, data ?? []);
+    if (!availability.data) return merged; // no admin view: never hide the rail
+    const configured = new Set(
+      [...(availability.data.providers ?? []), ...(availability.data.env ?? [])].map((p) =>
+        p.toLowerCase()
+      )
+    );
+    return merged.filter((m) => m.badge === "discovered" || configured.has(modelFamily(m.id)));
+  }, [base, data, availability.data]);
 }

@@ -38,7 +38,8 @@ export default function Home() {
       >
         <ChatArea
           conversationId={conversationId}
-          onOpenSidebar={() => setSidebarOpen((v) => !v)}
+          onOpenSidebar={() => setSidebarOpen(true)}
+          sidebarOpen={sidebarOpen}
         />
       </div>
     </div>

@@ -14,8 +14,11 @@ import {
   getListAnthropicConversationsQueryKey,
   useGetAnthropicSettings,
   useUpdateAnthropicSettings,
+  useUpdateAnthropicConversation,
+  getGetAnthropicConversationQueryKey,
   getGetAnthropicSettingsQueryKey,
 } from "@workspace/api-client-react";
+import { lastUsedModel } from "@/lib/provider-models";
 import { useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
@@ -68,6 +71,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
 
   const updateSettings = useUpdateAnthropicSettings();
   const createConversation = useCreateAnthropicConversation();
+  const updateConversation = useUpdateAnthropicConversation();
   const deleteConversation = useDeleteAnthropicConversation();
 
   // Sync draft when settings panel opens
@@ -114,10 +118,22 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
   const handleCreate = () => {
     requireAuth(
       () => {
+        // A new chat keeps the model picked in the previous one.
+        const carried = lastUsedModel();
         createConversation.mutate(
           { data: { title: "New Chat" } },
           {
             onSuccess: (newConv) => {
+              if (carried) {
+                updateConversation.mutate(
+                  { id: newConv.id, data: { model: carried } },
+                  {
+                    onSuccess: () => {
+                      queryClient.invalidateQueries({ queryKey: getGetAnthropicConversationQueryKey(newConv.id) });
+                    },
+                  }
+                );
+              }
               queryClient.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
               setLocation(`/c/${newConv.id}`);
               onClose();

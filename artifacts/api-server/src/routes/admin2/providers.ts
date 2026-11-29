@@ -6,6 +6,7 @@ import { requireAdmin } from "../../middlewares/require-admin";
 import { logAudit } from "../../lib/audit";
 import { encryptKey, decryptKey, maskKey } from "../../lib/crypto";
 import { normalizeProviderBaseUrl } from "../../lib/provider-url";
+import { filterModelsForProvider } from "../../lib/model-catalogue";
 
 const router = Router();
 
@@ -64,16 +65,40 @@ router.get("/models", requireAdmin("viewer"), async (_req, res) => {
       // Only providers that actually hold a key contribute models. With no key a
       // provider shows just its seeded rows in the chat picker.
       .filter((r) => r.isActive && r.apiKeyEncrypted)
-      .map(async (r) => ({
-        id: r.id,
-        providerName: r.providerName,
-        label: r.label,
-        models: r.models,
-        defaultModel: r.defaultModel,
-        tier: await providerTier(r),
-      }))
+      .map(async (r) => {
+        // Filtered on read as well as on write, so a row that was filled before
+        // the catalogue filter existed stops offering other providers' models.
+        const models = filterModelsForProvider(r.providerName, r.models);
+        return {
+          id: r.id,
+          providerName: r.providerName,
+          label: r.label,
+          models,
+          defaultModel: models.includes(r.defaultModel) ? r.defaultModel : models[0] ?? "",
+          tier: await providerTier(r),
+        };
+      })
   );
   res.json(feed);
+});
+
+// GET /api/admin2/providers/availability
+//
+// Which provider families this deployment can answer at all: a row that holds a
+// key, plus a family served by the server's own environment. The chat picker
+// hides a seeded model whose family is not in this list, so removing the OpenAI
+// key removes GPT-4o from the rail instead of leaving a dead option.
+router.get("/availability", requireAdmin("viewer"), async (_req, res) => {
+  const rows = await db.select().from(aiProviders).orderBy(asc(aiProviders.createdAt));
+  const providers = rows
+    .filter((r) => r.isActive && r.apiKeyEncrypted)
+    .map((r) => r.providerName.trim().toLowerCase());
+  const env: string[] = [];
+  if (process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY) env.push("anthropic");
+  if (process.env.AI_INTEGRATIONS_OPENAI_API_KEY) env.push("openai");
+  if (process.env.AI_INTEGRATIONS_GEMINI_API_KEY) env.push("gemini");
+  if (process.env.OPENROUTER_API_KEY) env.push("openrouter");
+  res.json({ providers, env });
 });
 
 // GET /api/admin2/providers/:id
@@ -256,6 +281,8 @@ interface ModelProbe {
   status?: number;
   url: string;
   models: string[];
+  /** Ids the endpoint listed that this provider does not ship (see model-catalogue). */
+  dropped?: number;
   /** Which candidate URL answered with how many ids — shown by the Test panel. */
   sources: Array<{ url: string; count: number }>;
   error?: string;
@@ -289,9 +316,10 @@ export async function probeModelList(target: ProbeTarget): Promise<ModelProbe> {
   const models: string[] = [];
   const sources: Array<{ url: string; count: number }> = [];
   const deadline = Date.now() + PROBE_BUDGET_MS;
-  let reachable = false;
+  let answered = false;
   let status: number | undefined;
   let error: string | undefined;
+  let rejected: number | undefined;
 
   outer: for (const url of urls) {
     for (const headers of authHeaderVariants(target.providerName, apiKey)) {
@@ -304,12 +332,23 @@ export async function probeModelList(target: ProbeTarget): Promise<ModelProbe> {
         try {
           result = await fetchModelPage(pageUrl, headers);
         } catch (err) {
-          if (!reachable) error = err instanceof Error ? err.message : "Connection failed";
+          if (!answered) error = err instanceof Error ? err.message : "Connection failed";
           break;
         }
-        reachable = true;
         status = result.status;
-        if (!result.ok) break;
+        // A 401/403 is the key being refused, not a reachable provider: it must
+        // come back as a failure so the screen can show it in red.
+        if (!result.ok) {
+          if (!answered) {
+            rejected = result.status;
+            error =
+              result.status === 401 || result.status === 403
+                ? `HTTP ${result.status} — the provider rejected this key`
+                : `HTTP ${result.status} from ${pageUrl}`;
+          }
+          break;
+        }
+        answered = true;
         const ids = extractModelIds(result.body);
         for (const id of ids) if (!models.includes(id)) models.push(id);
         count += ids.length;
@@ -320,17 +359,20 @@ export async function probeModelList(target: ProbeTarget): Promise<ModelProbe> {
   }
 
   models.sort((a, b) => a.localeCompare(b));
+  const kept = filterModelsForProvider(target.providerName, models);
+  const dropped = models.length - kept.length;
   const best = sources.reduce<{ url: string; count: number } | undefined>(
     (acc, source) => (!acc || source.count > acc.count ? source : acc),
     undefined
   );
   return {
-    reachable,
-    status,
+    reachable: answered,
+    status: rejected ?? status,
     url: best?.url ?? urls[0] ?? "",
-    models,
+    models: kept,
+    dropped,
     sources,
-    error: reachable ? undefined : error ?? "Connection failed",
+    error: answered ? undefined : error ?? "Connection failed",
   };
 }
 
@@ -422,6 +464,12 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
   if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
   const [row] = await db.select().from(aiProviders).where(eq(aiProviders.id, id));
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
+  // Nothing to test without a key: never probe with an empty one and report the
+  // provider's 401 as if the connection had worked.
+  if (!row.apiKeyEncrypted) {
+    res.json({ ok: false, noKey: true, error: "No key stored for this provider — save one first." });
+    return;
+  }
   const probe = await probeProviderModels(row);
   await logAudit({
     adminUserId: req.adminUserId ?? null,
@@ -434,7 +482,7 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
     req,
   });
   if (!probe.reachable) {
-    res.json({ ok: false, error: probe.error });
+    res.json({ ok: false, status: probe.status, error: probe.error });
     return;
   }
   res.json({
@@ -442,6 +490,7 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
     status: probe.status,
     url: probe.url,
     models: probe.models,
+    dropped: probe.dropped,
     sources: probe.sources,
     modelCount: probe.models.length,
     tier: await providerTier(row),
@@ -462,6 +511,9 @@ router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
 
   const probe = await probeProviderModels(row);
   const found = probe.models;
+  // A gateway key answers one combined list. Keep only what this provider really
+  // ships and drop ids an earlier discovery copied in (a GPT id under Anthropic).
+  const known = row.models.filter((m) => filterModelsForProvider(row.providerName, [m]).length > 0);
   if (found.length === 0) {
     await logAudit({
       adminUserId: req.adminUserId ?? null,
@@ -487,7 +539,7 @@ router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
     return;
   }
 
-  const merged = [...row.models];
+  const merged = [...known];
   const added: string[] = [];
   for (const model of found) {
     if (!merged.includes(model)) {
@@ -495,11 +547,12 @@ router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
       added.push(model);
     }
   }
+  const dropped = row.models.length - known.length;
   const defaultModel =
-    row.defaultModel && merged.includes(row.defaultModel) ? row.defaultModel : merged[0];
+    row.defaultModel && merged.includes(row.defaultModel) ? row.defaultModel : merged[0] ?? "";
 
   let saved = row.models;
-  if (added.length > 0 || defaultModel !== row.defaultModel) {
+  if (added.length > 0 || dropped > 0 || defaultModel !== row.defaultModel) {
     const [updated] = await db
       .update(aiProviders)
       .set({ models: merged, defaultModel, updatedAt: new Date() })
@@ -513,7 +566,13 @@ router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
     action: "discover_models",
     entityType: "ai_provider",
     entityId: row.id,
-    metadata: { ok: true, status: probe.status, modelCount: found.length, added: added.length },
+    metadata: {
+      ok: true,
+      status: probe.status,
+      modelCount: found.length,
+      added: added.length,
+      dropped,
+    },
     req,
   });
   res.json({
@@ -521,6 +580,7 @@ router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
     status: probe.status,
     models: found,
     modelCount: found.length,
+    dropped,
     added,
     saved,
   });
