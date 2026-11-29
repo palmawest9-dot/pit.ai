@@ -129,10 +129,10 @@ test("a rejected credential is surfaced immediately, not retried on another path
   );
 });
 
-// A gateway's /models answer is partial: xpiki listed 2 of 6 Claude ids and
-// still routed Opus 4.6. Treating that answer as exhaustive emptied the picker
-// while the key card still counted 6, which is the bug this pins.
-test("a partial key listing keeps the saved models it did not mention", () => {
+// The live xpiki key listed 16 ids and shipped 2 Claude ones. Offering the other
+// four answered 400 "Model gpt-4o does not exist"; the fix is to offer only what
+// the key lists now, while the key card names the rest so nothing is silent.
+test("only the models the key lists now are served, and the rest are named", () => {
   const row = {
     providerName: "Anthropic",
     models: ["claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5", "claude-3-opus-20240229"],
@@ -143,14 +143,19 @@ test("a partial key listing keeps the saved models it did not mention", () => {
     usable: 2,
     models: ["claude-sonnet-4-6", "claude-haiku-4-5"],
   };
-  assert.deepEqual(servedModelsForRow(row, probe), row.models);
+  assert.deepEqual(servedModelsForRow(row, probe), ["claude-sonnet-4-6", "claude-haiku-4-5"]);
   assert.deepEqual(unlistedModelsForRow(row, probe), ["claude-opus-4-6", "claude-3-opus-20240229"]);
 });
 
-// The honest case stays: a key that answers 200 and lists only ids of another
-// brand ships nothing for this row, so the picker offers nothing.
-test("a key that lists only another brand's ids offers none of this row's", () => {
+// The live OpenAI row: HTTP 200, 16 ids listed, none of them an OpenAI model.
+test("a key that lists only another brand's ids serves none of this row's", () => {
   const row = { providerName: "OpenAI", models: ["gpt-4o"] };
   const probe = { ok: true, listed: 16, usable: 0, models: [] };
   assert.deepEqual(servedModelsForRow(row, probe), []);
+});
+
+// Nothing has been probed yet: the saved list is what the person had.
+test("without a probe the saved models are still served", () => {
+  const row = { providerName: "Anthropic", models: ["claude-sonnet-4-6"] };
+  assert.deepEqual(servedModelsForRow(row, null), ["claude-sonnet-4-6"]);
 });

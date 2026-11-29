@@ -18,7 +18,7 @@ import {
   Zap,
 } from "lucide-react";
 import { adminApi, type Provider } from "@/lib/admin-api";
-import { useAutoDiscoverModels, freeCount, modelKey } from "@/lib/provider-models";
+import { useAutoDiscoverModels, freeCount } from "@/lib/provider-models";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 
@@ -737,9 +737,8 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                     data-testid={`test-model-explainer-${slot.key}`}
                   >
                     {(() => {
-                      // Saved models stay offered even when the key's list is
-                      // partial (a gateway lists 2 of 6 Claude ids and still
-                      // routes the rest), so say which number is which.
+                      // Saved models stay on the row; only the ones the key
+                      // lists now are offered, and this line says which.
                       const saved = provider?.models.length ?? 0;
                       const fixed = (provider?.models ?? []).filter((m) => slot.models.includes(m)).length;
                       const discovered = saved - fixed;
@@ -747,7 +746,7 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                       if (saved === listed) {
                         return `${saved} saved = ${fixed} built-in + ${discovered} discovered; the key lists the same ${listed}.`;
                       }
-                      return `${saved} saved (${fixed} built-in + ${discovered} discovered) · the key lists ${listed} right now; the rest stay offered in the picker.`;
+                      return `${saved} saved (${fixed} built-in + ${discovered} discovered) · the key lists ${listed} right now; the rest stay saved but are not offered until the key lists them.`;
                     })()}
                   </p>
                   <button
@@ -840,22 +839,18 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
             <span className="text-[var(--kg-muted)]">{provider.defaultModel || "not set"}</span>
             {" · "}
             {(() => {
-              // One number for the card and the picker: everything this key
-              // offers. A key that lists ids it ships none of serves nothing and
-              // says 0; a partial list keeps the saved models offered.
+              // One number for the card and the picker: the models the key
+              // lists right now. Saved models it does not list are named on the
+              // line below, so they are not silently gone.
               const served = provider.servedModels ?? provider.models;
-              const offered = new Set([...slot.models, ...served].map(modelKey));
-              const count = offered.size;
-              const saved = provider.models.length;
-              const free = freeCount([...offered]);
+              const count = served.length;
+              const free = freeCount(served);
               // OpenRouter mixes free and paid models; show both numbers so a
               // free key knows how much of the row is usable.
               if (slot.key === "openrouter") {
-                return `${count} models offered in the picker, ${free} free`;
+                return `${count} model${count === 1 ? "" : "s"} the key lists, ${free} free`;
               }
-              return `${count} model${count === 1 ? "" : "s"} offered in the picker${
-                saved === count ? "" : ` · ${saved} saved on this key`
-              }`;
+              return `${count} model${count === 1 ? "" : "s"} the key lists now`;
             })()}
           </p>
         )}
@@ -864,9 +859,9 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
             className="kg-mono mt-1 text-[10px] leading-relaxed text-[var(--kg-faint)]"
             data-testid={`unlisted-models-${slot.key}`}
           >
-            the key does not list{" "}
+            not listed by this key, so not offered:{" "}
             <span className="text-[var(--kg-muted)]">{(provider.unlistedModels ?? []).join(", ")}</span>{" "}
-            right now — still offered; a send that the gateway refuses says so.
+            — fix the key or its base URL to bring them back.
           </p>
         )}
       </div>

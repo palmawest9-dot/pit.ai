@@ -8,6 +8,7 @@ import {
 import { ModelPicker, providerLabel, type ModelOption } from "@/components/model-picker";
 import {
   useAvailableModels,
+  useProviderGaps,
   modelKey,
   modelFamily,
   humanizeModelId,
@@ -1095,6 +1096,7 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [titleOpen, setTitleOpen] = useState(true);
   const availableModels = useAvailableModels(MODELS);
+  const gaps = useProviderGaps();
   const [pendingModelId, setPendingModelId] = useState<string | null>(null);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -1312,6 +1314,9 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
     const hasContent = input.trim() || attachedFile;
     const thisConvStreaming = isStreaming && streamingForConvId === conversationId;
     if (!hasContent || thisConvStreaming || !conversationId) return;
+    // This chat's key lists no model of its brand: the model switch is in
+    // flight, so a send here would only reach a 400.
+    if (modelUnroutable) return;
     const content = input;
     const file = attachedFile;
     setInput("");
@@ -1376,6 +1381,42 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
     tag: FAMILY_TAG[modelFamily(requestedModelId)],
   };
   const modelHasKey = Boolean(chosenModel);
+  // "No key" and "a key that lists none of this brand's models" are different
+  // problems: the second one has a key, and sending on it answers 400.
+  const providerGap = gaps.find((g) => g.family === modelFamily(requestedModelId)) ?? null;
+  const modelUnroutable = !chosenModel && Boolean(providerGap);
+  const modelUnavailableReason = providerGap
+    ? `${providerGap.label} holds a key, but that key lists ${providerGap.listed} model${providerGap.listed === 1 ? "" : "s"} and none of them is a ${currentModel.label} model. Fix the key or its base URL on the Keys screen.`
+    : "No API key is configured for this provider — add one on the Keys screen";
+
+  // A chat stored on a model its key cannot route would send into a 400 every
+  // time. Move it to a model that can answer, and say so — once per chat.
+  const gapSwitchedRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!conversationId || !modelUnroutable || availableModels.length === 0) return;
+    if (gapSwitchedRef.current === conversationId) return;
+    gapSwitchedRef.current = conversationId;
+    const next = availableModels[0];
+    const queryKey = getGetAnthropicConversationQueryKey(conversationId);
+    updateConversation.mutate(
+      { id: conversationId, data: { model: next.id as UpdateAnthropicConversationBodyModel } },
+      {
+        onSuccess: () => {
+          rememberModel(next.id);
+          queryClient.invalidateQueries({ queryKey });
+          toast({
+            title: `${currentModel.label} can't be routed by this key`,
+            description: `This chat now uses ${next.shortLabel}.`,
+            duration: 6000,
+          });
+        },
+        onError: () => {
+          gapSwitchedRef.current = null;
+          toast({ title: "Could not switch to a working model", variant: "destructive", duration: 4000 });
+        },
+      }
+    );
+  }, [conversationId, modelUnroutable, availableModels, currentModel.label, updateConversation, queryClient]);
 
   // ── Welcome / no conversation ──
   if (!conversationId) {
@@ -1467,9 +1508,10 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
           ) : (
             <span
               className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-danger)] sm:inline"
-              title="No API key is configured for this provider — add one on the Keys screen"
+              title={modelUnavailableReason}
+              data-testid="model-unavailable"
             >
-              No key
+              {providerGap ? "Unroutable" : "No key"}
             </span>
           )}
           <span className="max-w-[130px] truncate text-[12.5px] font-medium text-[var(--kg-text)]">
@@ -1654,7 +1696,21 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
                   )}
                 </div>
               </div>
-            )}            {/* A failed send leaves a saved message with no reply: say why, keep
+            )}            {/* The chat's model cannot be routed: say why in words a phone
+                shows too, instead of only a header chip hidden below sm. */}
+            {modelUnroutable && (
+              <div
+                role="status"
+                data-testid="model-unroutable"
+                className="rounded-[var(--kg-radius)] border border-[var(--kg-danger)] bg-[var(--kg-surface)] px-4 py-3"
+              >
+                <p className="text-[13px] leading-relaxed text-[var(--kg-text)]">
+                  <span className="mr-1.5 font-semibold text-[var(--kg-danger)]">Cannot send.</span>
+                  {modelUnavailableReason}
+                </p>
+              </div>
+            )}
+            {/* A failed send leaves a saved message with no reply: say why, keep
                 it on screen, and offer a retry instead of a vanishing toast. */}
             {failureReason && (
               <div

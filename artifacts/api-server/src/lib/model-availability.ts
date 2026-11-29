@@ -3,13 +3,11 @@
  *
  * The keyring card, the chat picker and the chat route all read from here, so a
  * model count can never disagree with the list beside it. A provider row keeps
- * every model ever saved for it, and every one of those is offered while the key
- * lists at least one model of that brand. A gateway's `/models` list is often
- * partial (it answered 2 of 6 Claude ids and still routed Opus), so a partial
- * list only adds a "not listed now" note — it never silently drops models the
- * person had. Only a key that lists ids and ships *none* of this brand is
- * treated as unable to route that brand at all. Nothing is deleted, so
- * restoring a key restores the models with it.
+ * every model ever saved for it; the last probe of the key's own `/models`
+ * endpoint decides which of those the key lists *now*, and only those are
+ * offered. Nothing is deleted: the ones it does not list are named on the key
+ * card, so a model leaving the picker is visible, and restoring the key (or its
+ * base URL) brings them back.
  */
 import { like, and, eq } from "drizzle-orm";
 import { db, appSettings, aiProviders } from "@workspace/db";
@@ -49,16 +47,17 @@ export function servedModelsForRow(
 ): string[] {
   const saved = filterModelsForProvider(row.providerName, row.models);
   const listed = probedModelIds(probe);
-  // No usable probe: offer what was saved. A partial list still routes models
-  // it did not mention, so it must not remove any. An empty list from a key that
-  // did answer means the key ships nothing of this brand — offer nothing.
+  // No probe yet: offer what was saved. Once the key has answered, only what it
+  // lists is offered — a gateway that lists 16 ids and ships 0 of this brand
+  // serves nothing here, and sending one of the others answers 400.
   if (!listed) return saved;
-  return listed.length === 0 ? [] : saved;
+  const served = new Set(listed.map((id) => id.trim().toLowerCase()));
+  return saved.filter((id) => served.has(id.trim().toLowerCase()));
 }
 
 /**
- * Saved models the key does not list right now. They are still offered — a
- * gateway's list is partial — and the key card names them so the gap is visible.
+ * Saved models the key does not list right now (kept, not offered). The key card
+ * names them, so a model that disappears from the picker is never silent.
  */
 export function unlistedModelsForRow(
   row: Pick<ProviderRow, "providerName" | "models">,

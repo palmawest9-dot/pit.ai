@@ -158,7 +158,18 @@ router.patch("/:id", requireAdmin("editor"), async (req, res) => {
   const parsed = UpdateProviderSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
   const { apiKey, ...rest } = parsed.data;
-  const updates: Partial<typeof aiProviders.$inferInsert> = { ...rest, updatedAt: new Date() };
+  // `.partial()` keeps the create defaults, so parsing a body that only carries
+  // `baseUrl` still yields `models: []`. Writing that back erased every saved
+  // model when someone edited a base URL. Copy only the fields actually sent.
+  const sent = new Set(Object.keys((req.body ?? {}) as Record<string, unknown>));
+  const updates: Partial<typeof aiProviders.$inferInsert> = { updatedAt: new Date() };
+  if (sent.has("providerName")) updates.providerName = rest.providerName;
+  if (sent.has("label")) updates.label = rest.label;
+  if (sent.has("baseUrl")) updates.baseUrl = rest.baseUrl;
+  if (sent.has("defaultModel")) updates.defaultModel = rest.defaultModel;
+  if (sent.has("models")) updates.models = rest.models;
+  if (sent.has("isActive")) updates.isActive = rest.isActive;
+  if (sent.has("notes")) updates.notes = rest.notes;
   const keyCleared = apiKey !== undefined && !apiKey?.trim();
   if (apiKey !== undefined) {
     updates.apiKeyEncrypted = keyCleared ? null : encryptKey(apiKey!.trim());

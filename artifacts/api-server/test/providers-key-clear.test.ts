@@ -226,6 +226,23 @@ test("a PATCH without apiKey keeps the stored key", async () => {
   assert.match(String(res.body.apiKeyMasked), /3456$/);
 });
 
+// Editing only the base URL used to wipe the row: `.partial()` kept the create
+// defaults, so an absent `models` still parsed as [] and was written back.
+test("a PATCH that only changes baseUrl keeps the saved models", async () => {
+  const models = ["claude-sonnet-4-6", "claude-haiku-4-5"];
+  await db.update(aiProviders).set({ models }).where(eq(aiProviders.id, providerId));
+
+  const res = await patch(providerId, { baseUrl: "https://example.test/v1" });
+  assert.equal(res.status, 200);
+
+  const [row] = await db
+    .select({ models: aiProviders.models, baseUrl: aiProviders.baseUrl })
+    .from(aiProviders)
+    .where(eq(aiProviders.id, providerId));
+  assert.deepEqual(row.models, models);
+  assert.equal(row.baseUrl, "https://example.test/v1");
+});
+
 test("clearing needs an admin session", async () => {
   const res = await patch(providerId, { apiKey: null, models: [] }, null);
   assert.equal(res.status, 401);

@@ -319,36 +319,45 @@ export function useAvailableModels(base: readonly ModelOption[]): ModelOption[] 
         p.toLowerCase()
       )
     );
-    // A key that answers 200 and lists ids this provider does not ship (xpiki
-    // under an OpenAI row) cannot route the family at all, so its seeds go. A
-    // partial list is not evidence of that: gateways list 2 of 6 Claude ids and
-    // still route the rest, so the models the person had stay offered.
-    const probedTags = new Set<string>();
-    const deadTags = new Set<string>();
-    const usableTags = new Set<string>();
+    // The key's own model list is authoritative for its family. A gateway key
+    // can answer HTTP 200 and list nothing this provider ships (xpiki under an
+    // OpenAI row); offering a model it did not list fails at send time with a
+    // 400, so only what the key lists now is offered.
+    const servedByTag = new Map<string, Set<string>>();
     for (const provider of data ?? []) {
       const probe = provider.probe;
       if (!probe || probe.listed === 0) continue;
       const tag =
         TAG_BY_PROVIDER[provider.providerName.trim().toLowerCase()] ??
         tagForProvider(provider.providerName);
-      probedTags.add(tag);
-      if (probe.usable > 0) usableTags.add(tag);
+      const served = servedByTag.get(tag) ?? new Set<string>();
+      for (const id of provider.models) served.add(modelKey(id));
+      servedByTag.set(tag, served);
     }
-    for (const tag of probedTags) if (!usableTags.has(tag)) deadTags.add(tag);
     return merged.filter((m) => {
       if (m.badge === "discovered") return true;
       if (!configured.has(modelFamily(m.id))) return false;
-      if (deadTags.has(m.tag)) return false;
-      return true;
+      const served = servedByTag.get(m.tag);
+      return !served || served.has(modelKey(m.id));
     });
   }, [base, data, availability.data]);
+}
+
+/** The model family a provider row answers for. */
+export function familyForProvider(providerName: string): ModelFamily {
+  const tag =
+    TAG_BY_PROVIDER[providerName.trim().toLowerCase()] ?? tagForProvider(providerName);
+  if (tag === "Claude") return "anthropic";
+  if (tag === "GPT") return "openai";
+  if (tag === "Gemini") return "gemini";
+  return "openrouter";
 }
 
 /** Why a provider that holds a key offers no model in the picker. */
 export interface ProviderGap {
   label: string;
   providerName: string;
+  family: ModelFamily;
   listed: number;
   ignored: string[];
 }
@@ -373,6 +382,7 @@ export function useProviderGaps(): ProviderGap[] {
         .map((p) => ({
           label: p.label || p.providerName,
           providerName: p.providerName,
+          family: familyForProvider(p.providerName),
           listed: p.probe?.listed ?? 0,
           ignored: p.probe?.ignored ?? [],
         })),
