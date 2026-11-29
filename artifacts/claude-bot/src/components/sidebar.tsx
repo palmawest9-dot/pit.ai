@@ -453,6 +453,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                       <p
                         className="text-[12.5px] font-semibold leading-tight truncate"
                         style={{ letterSpacing: "-0.01em" }}
+                        title={conv.title}
                       >
                         {conv.title}
                       </p>
