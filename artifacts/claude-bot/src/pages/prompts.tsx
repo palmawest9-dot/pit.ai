@@ -99,32 +99,32 @@ const CATEGORY_STYLES: Record<
   { fg: string; bg: string; border: string }
 > = {
   general: {
-    fg: "text-slate-200",
+    fg: "text-[#e2e8f0]",
     bg: "rgba(148,163,184,0.12)",
     border: "rgba(148,163,184,0.3)",
   },
   coding: {
-    fg: "text-emerald-200",
+    fg: "text-[#a7f3d0]",
     bg: "rgba(52,211,153,0.12)",
     border: "rgba(52,211,153,0.3)",
   },
   writing: {
-    fg: "text-sky-200",
+    fg: "text-[#bae6fd]",
     bg: "rgba(56,189,248,0.12)",
     border: "rgba(56,189,248,0.3)",
   },
   marketing: {
-    fg: "text-amber-200",
+    fg: "text-[#fde68a]",
     bg: "rgba(251,191,36,0.12)",
     border: "rgba(251,191,36,0.3)",
   },
   research: {
-    fg: "text-violet-200",
+    fg: "text-[#ddd6fe]",
     bg: "rgba(167,139,250,0.12)",
     border: "rgba(167,139,250,0.3)",
   },
   analysis: {
-    fg: "text-cyan-200",
+    fg: "text-[#a5f3fc]",
     bg: "rgba(34,211,238,0.12)",
     border: "rgba(34,211,238,0.3)",
   },
@@ -482,7 +482,7 @@ function PromptList({
   return (
     <PageShell>
       <header className="flex flex-col gap-2">
-        <div className="flex items-center gap-2 text-pink-300/80">
+        <div className="flex items-center gap-2 text-[#f9a8d4]">
           <Sparkles className="w-4 h-4" />
           <span className="text-xs font-semibold uppercase tracking-wide">
             Prompt library
@@ -500,7 +500,7 @@ function PromptList({
       <div className="flex items-center gap-2 flex-wrap">
         <div className="relative flex-1 min-w-[12rem] max-w-md">
           <Search
-            className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-white/30"
+            className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8b93a1]"
             aria-hidden="true"
           />
           <input
@@ -509,7 +509,7 @@ function PromptList({
             onChange={(e) => onQueryChange(e.target.value)}
             placeholder="Search prompts…"
             aria-label="Search prompts"
-            className="w-full pl-9 pr-3 py-2 rounded-xl text-sm text-white/90 placeholder-white/30 outline-none transition-colors"
+            className="w-full pl-9 pr-3 py-2 rounded-xl text-sm text-white/90 placeholder-[#7d8695] outline-none transition-colors"
             style={{
               background: "#141518",
               border: "1px solid rgba(255,255,255,0.08)",
@@ -696,7 +696,7 @@ function PromptListItem({
       >
         <div className="flex items-center gap-2 flex-wrap text-pink-300 pr-9">
           <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-pink-300/80">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-[#f9a8d4]">
             Prompt
           </span>
           <CategoryBadge
@@ -705,7 +705,7 @@ function PromptListItem({
           />
           {prompt.isUser && (
             <span
-              className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-violet-300/90 px-1.5 py-0.5 rounded"
+              className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-[#ddd6fe] px-1.5 py-0.5 rounded"
               style={{
                 background: "rgba(167,139,250,0.12)",
                 border: "1px solid rgba(167,139,250,0.25)",
@@ -729,7 +729,7 @@ function PromptListItem({
             data-testid={`usage-stats-card-${prompt.id}`}
           >
             <Activity
-              className="w-3 h-3 text-pink-300/70"
+              className="w-3 h-3 text-[#f9a8d4]"
               aria-hidden="true"
             />
             <span>
@@ -815,7 +815,7 @@ function PromptDetail({
       </button>
 
       <header className="flex flex-col gap-2">
-        <div className="flex items-center gap-2 flex-wrap text-pink-300/80">
+        <div className="flex items-center gap-2 flex-wrap text-[#f9a8d4]">
           <FileText className="w-4 h-4" />
           <span className="text-xs font-semibold uppercase tracking-wide">
             Prompt
@@ -837,7 +837,7 @@ function PromptDetail({
             data-testid={`usage-stats-detail-${prompt.id}`}
           >
             <Activity
-              className="w-3.5 h-3.5 text-pink-300/70"
+              className="w-3.5 h-3.5 text-[#f9a8d4]"
               aria-hidden="true"
             />
             <span>
@@ -932,7 +932,7 @@ function PromptDetail({
             type="button"
             onClick={onEdit}
             data-testid="button-edit-prompt"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-white/75 hover:text-white hover:bg-white/[0.06] transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#d9dde4] hover:text-white hover:bg-white/[0.06] transition-colors"
             style={{
               border: "1px solid rgba(255,255,255,0.12)",
             }}
@@ -964,7 +964,7 @@ function PromptDetail({
               }
             }}
             data-testid="button-delete-prompt"
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-red-300/85 hover:text-red-200 hover:bg-red-500/10 transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#fca5a5] hover:text-red-200 hover:bg-red-500/10 transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             Delete
@@ -1035,7 +1035,7 @@ function ShareUrlRow({ id }: { id: string }) {
         onFocus={(e) => e.currentTarget.select()}
         aria-label="Public share link"
         data-testid="input-share-url"
-        className="flex-1 min-w-0 bg-transparent text-xs text-sky-100/90 outline-none"
+        className="flex-1 min-w-0 bg-transparent text-xs text-[#e0f2fe] outline-none"
       />
       <button
         type="button"

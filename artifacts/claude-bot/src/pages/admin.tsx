@@ -157,7 +157,7 @@ export default function AdminPage() {
           </p>
           <button
             onClick={() => setLocation("/")}
-            className="text-sm text-violet-300 hover:text-violet-200 hover:underline"
+            className="text-sm text-[#c4b5fd] hover:text-[#ddd6fe] hover:underline"
             data-testid="link-back-home"
           >
             ← Back to Pit AI

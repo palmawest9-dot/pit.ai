@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import multer from "multer";
 import { db } from "@workspace/db";
-import { conversations, messages, settings, chatbotsConfig, aiProviders, DEFAULT_CHATBOT_SLUG, DEFAULT_MODEL } from "@workspace/db";
+import { conversations, messages, settings, chatbotsConfig, aiProviders, usageLogs, DEFAULT_CHATBOT_SLUG, DEFAULT_MODEL } from "@workspace/db";
 import OpenAI from "openai";
 import Anthropic from "@anthropic-ai/sdk";
 import { anthropic as anthropicClientFromPkg } from "@workspace/integrations-anthropic-ai";
@@ -429,6 +429,32 @@ router.post(
     res.setHeader("Connection", "keep-alive");
 
     let fullResponse = "";
+    // Which stored key actually answered — written to the usage log below.
+    let usedProviderId: number | null = activeProvider?.id ?? null;
+
+    /** Rough token count (≈4 characters per token) for providers that report none. */
+    const estimateTokens = (text: string) => (text ? Math.ceil(text.length / 4) : 0);
+    // /admin2 reads this table; a chat request that never lands there leaves the
+    // dashboard claiming zero traffic while people are talking to the bot.
+    const logUsage = async (status: "success" | "error", errorMessage?: string) => {
+      try {
+        const inputText =
+          systemPrompt + allMessages.map((m) => m.content).join("\n") + userContent;
+        await db.insert(usageLogs).values({
+          providerId: usedProviderId,
+          requestCount: 1,
+          inputTokens: estimateTokens(inputText),
+          outputTokens: estimateTokens(fullResponse),
+          status,
+          errorMessage: errorMessage ?? null,
+        });
+      } catch (logErr) {
+        console.warn(
+          "[usage] could not record this request:",
+          logErr instanceof Error ? logErr.message : logErr
+        );
+      }
+    };
     const clientClosed = new AbortController();
     const onClientClose = () => clientClosed.abort();
     req.on("close", onClientClose);
@@ -497,6 +523,7 @@ router.post(
             console.warn(`[chat] Primary provider "${oaiProvider.label}" failed, retrying with fallback "${oaiFallback.label}"...`);
             fullResponse = "";
             await streamFromProvider(oaiFallback);
+            usedProviderId = oaiFallback.id;
           } else {
             throw primaryErr;
           }
@@ -585,6 +612,7 @@ router.post(
         const openrouterClient = openrouterProvider
           ? openAiClientFor(openrouterProvider)
           : new OpenAI({ apiKey: openrouterKey, baseURL: "https://openrouter.ai/api/v1" });
+        usedProviderId = openrouterProvider?.id ?? null;
         const oaiMessages = buildOaiMessages();
         const stream = await openrouterClient.chat.completions.create(
           { model: activeModel, max_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },
@@ -610,6 +638,8 @@ router.post(
         fireAndForgetMemoryUpdate(userId, userContent, fullResponse, activeModel);
       }
 
+      await logUsage(fullResponse ? "success" : "error", fullResponse ? undefined : "The model returned no text.");
+
       res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
     } catch (err) {
       if (clientClosed.signal.aborted) {
@@ -624,6 +654,7 @@ router.post(
       } else {
         const errorMessage =
           err instanceof Error ? err.message : "An error occurred while generating a response.";
+        await logUsage("error", errorMessage);
         res.write(`data: ${JSON.stringify({ error: errorMessage })}\n\n`);
       }
     } finally {

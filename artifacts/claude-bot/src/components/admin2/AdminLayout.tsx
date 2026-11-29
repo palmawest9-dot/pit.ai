@@ -19,9 +19,9 @@ const NAV = [
 ];
 
 const ROLE_COLORS: Record<string, string> = {
-  superadmin: "text-amber-400 bg-amber-500/10 border-amber-500/30",
-  editor: "text-blue-400 bg-blue-500/10 border-blue-500/30",
-  viewer: "text-white/50 bg-white/5 border-white/10",
+  superadmin: "text-[#fbbf24] bg-amber-500/10 border-amber-500/30",
+  editor: "text-[#60a5fa] bg-blue-500/10 border-blue-500/30",
+  viewer: "text-[#a8adb8] bg-white/5 border-white/10",
 };
 
 interface Props {
@@ -50,18 +50,19 @@ export function AdminLayout({ me, children }: Props) {
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = href === "/admin2" ? loc === "/admin2" : loc.startsWith(href);
           return (
-            <Link key={href} href={href} onClick={() => setSidebarOpen(false)}>
-              <a
-                className={cn(
-                  "flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all",
-                  active
-                    ? "bg-violet-600/20 text-violet-300 border border-violet-500/30"
-                    : "text-white/60 hover:text-white hover:bg-white/[0.05] border border-transparent"
-                )}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span>{label}</span>
-              </a>
+            <Link
+              key={href}
+              href={href}
+              onClick={() => setSidebarOpen(false)}
+              className={cn(
+                "flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-all",
+                active
+                  ? "bg-violet-600/20 text-[#c4b5fd] border border-violet-500/30"
+                  : "text-[#c7cad1] hover:text-white hover:bg-white/[0.05] border border-transparent"
+              )}
+            >
+              <Icon className="w-4 h-4 shrink-0" />
+              <span>{label}</span>
             </Link>
           );
         })}
@@ -79,7 +80,7 @@ export function AdminLayout({ me, children }: Props) {
         </div>
         <button
           onClick={async () => { await logout(); window.location.href = "/"; }}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-red-400/80 hover:text-red-400 hover:bg-red-500/10 border border-transparent transition-all"
+          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-[#f87171] hover:text-[#fca5a5] hover:bg-red-500/10 border border-transparent transition-all"
         >
           <LogOut className="w-4 h-4" />
           <span>Log out</span>
@@ -142,7 +143,7 @@ export function AdminLayout({ me, children }: Props) {
             <ChevronRight className="w-3 h-3 opacity-40" />
             <span className="text-white/50">Admin</span>
             <ChevronRight className="w-3 h-3 opacity-40" />
-            <span className="text-violet-400/90">
+            <span className="text-[#a78bfa]">
               {NAV.find(n => n.href === "/admin2" ? loc === "/admin2" : loc.startsWith(n.href))?.label ?? "Dashboard"}
             </span>
           </div>

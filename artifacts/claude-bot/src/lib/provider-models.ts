@@ -319,6 +319,69 @@ export function useAvailableModels(base: readonly ModelOption[]): ModelOption[] 
         p.toLowerCase()
       )
     );
-    return merged.filter((m) => m.badge === "discovered" || configured.has(modelFamily(m.id)));
+    // A key's own model list is authoritative for its family. A gateway key can
+    // answer HTTP 200 and list nothing this provider ships (xpiki under an
+    // OpenAI row); offering the seed anyway fails at send time, so keep only
+    // what the key can actually route.
+    const servedByTag = new Map<string, Set<string>>();
+    const probedTags = new Set<string>();
+    const deadTags = new Set<string>();
+    const usableTags = new Set<string>();
+    for (const provider of data ?? []) {
+      const probe = provider.probe;
+      if (!probe || probe.listed === 0) continue;
+      const tag =
+        TAG_BY_PROVIDER[provider.providerName.trim().toLowerCase()] ??
+        tagForProvider(provider.providerName);
+      probedTags.add(tag);
+      const served = servedByTag.get(tag) ?? new Set<string>();
+      for (const id of provider.models) served.add(modelKey(id));
+      servedByTag.set(tag, served);
+      if (probe.usable > 0) usableTags.add(tag);
+    }
+    for (const tag of probedTags) if (!usableTags.has(tag)) deadTags.add(tag);
+    return merged.filter((m) => {
+      if (m.badge === "discovered") return true;
+      if (!configured.has(modelFamily(m.id))) return false;
+      if (!probedTags.has(m.tag)) return true;
+      if (deadTags.has(m.tag)) return false;
+      const served = servedByTag.get(m.tag);
+      return !served || served.has(modelKey(m.id));
+    });
   }, [base, data, availability.data]);
+}
+
+/** Why a provider that holds a key offers no model in the picker. */
+export interface ProviderGap {
+  label: string;
+  providerName: string;
+  listed: number;
+  ignored: string[];
+}
+
+/**
+ * Keyed providers whose model endpoint answered with ids this provider does not
+ * ship, all of them: the picker says so instead of silently dropping the family.
+ */
+export function useProviderGaps(): ProviderGap[] {
+  const { status } = useAuth();
+  const { data } = useQuery({
+    queryKey: ["admin2", "providers", "models"],
+    queryFn: () => adminApi.providers.models(),
+    staleTime: 30_000,
+    retry: false,
+    enabled: status === "authenticated",
+  });
+  return useMemo(
+    () =>
+      (data ?? [])
+        .filter((p) => p.probe && p.probe.listed > 0 && p.probe.usable === 0)
+        .map((p) => ({
+          label: p.label || p.providerName,
+          providerName: p.providerName,
+          listed: p.probe?.listed ?? 0,
+          ignored: p.probe?.ignored ?? [],
+        })),
+    [data]
+  );
 }

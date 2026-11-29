@@ -26,8 +26,35 @@ const listeners = new Map<number, Set<() => void>>();
  * Last failed send per conversation. Kept outside the session so the reason
  * stays on screen after the stream ends (a 3-second toast is not an answer to
  * "why did nothing happen?"), until the person sends again or dismisses it.
+ * Mirrored into sessionStorage so a reload keeps the provider's own words
+ * instead of degrading to "no reply was saved".
  */
 const errors = new Map<number, string>();
+const ERROR_KEY_PREFIX = "pit-stream-error:";
+
+function loadError(convId: number): string | undefined {
+  const cached = errors.get(convId);
+  if (cached) return cached;
+  try {
+    const stored = window.sessionStorage.getItem(`${ERROR_KEY_PREFIX}${convId}`);
+    if (stored) {
+      errors.set(convId, stored);
+      return stored;
+    }
+  } catch {
+    // Storage unavailable (private mode): the in-memory copy still works.
+  }
+  return undefined;
+}
+
+function persistError(convId: number, message: string | null) {
+  try {
+    if (message === null) window.sessionStorage.removeItem(`${ERROR_KEY_PREFIX}${convId}`);
+    else window.sessionStorage.setItem(`${ERROR_KEY_PREFIX}${convId}`, message);
+  } catch {
+    // Storage unavailable: the in-memory copy still works.
+  }
+}
 
 function notify(convId: number) {
   listeners.get(convId)?.forEach((cb) => cb());
@@ -74,15 +101,17 @@ export const streamingStore = {
   /** Remember why a send produced no reply, for this conversation. */
   setError(convId: number, message: string): void {
     errors.set(convId, message);
+    persistError(convId, message);
     notify(convId);
   },
 
   getError(convId: number): string | undefined {
-    return errors.get(convId);
+    return loadError(convId);
   },
 
   clearError(convId: number): void {
-    if (!errors.delete(convId)) return;
+    errors.delete(convId);
+    persistError(convId, null);
     notify(convId);
   },
 

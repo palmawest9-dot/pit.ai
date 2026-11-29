@@ -5,6 +5,7 @@ import {
   communityCounts,
   modelCost,
   useOpenRouterKey,
+  useProviderGaps,
   type ModelCost,
 } from "@/lib/provider-models";
 
@@ -61,6 +62,7 @@ export function ModelPicker({
   onManageKeys?: () => void;
 }) {
   const [freeOnly, setFreeOnly] = useState(true);
+  const gaps = useProviderGaps();
   const { hasKey: hasOpenRouterKey, tier: openRouterTier } = useOpenRouterKey();
   // A free-tier key cannot run paid OpenRouter models, so they are not offered at
   // all; a paid key gets the toggle (it starts on the free view).
@@ -109,7 +111,9 @@ export function ModelPicker({
       {models.length === 0 && (
         <div className="px-3 py-4" data-testid="model-picker-empty">
           <p className="text-[12px] leading-relaxed text-[var(--kg-muted)]">
-            No model can answer yet: every provider needs a key.
+            {gaps.length > 0
+              ? "No model can answer yet — the key below cannot route any model."
+              : "No model can answer yet: every provider needs a key."}
           </p>
           {onManageKeys && (
             <button
@@ -120,6 +124,41 @@ export function ModelPicker({
               Add a key
             </button>
           )}
+        </div>
+      )}
+
+      {gaps.length > 0 && (
+        <div data-testid="model-picker-gaps" className="border-b border-[var(--kg-line)]">
+          {gaps.map((gap) => (
+            <div key={gap.providerName} className="px-3 py-2.5">
+              <p className="kg-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kg-danger)]">
+                {gap.label} — key cannot route any model
+              </p>
+              <p className="mt-1 text-[11px] leading-relaxed text-[var(--kg-muted)]">
+                Its key answered with {gap.listed} id{gap.listed === 1 ? "" : "s"}, none of which{" "}
+                {gap.label} ships
+                {gap.ignored.length > 0 ? (
+                  <>
+                    {": "}
+                    <span className="kg-mono text-[10.5px] text-[var(--kg-text)]">
+                      {gap.ignored.slice(0, 4).join(", ")}
+                      {gap.ignored.length > 4 ? ` +${gap.ignored.length - 4} more` : ""}
+                    </span>
+                  </>
+                ) : null}
+                .
+              </p>
+              {onManageKeys && (
+                <button
+                  type="button"
+                  onClick={onManageKeys}
+                  className="kg-link kg-focus kg-mono mt-1 inline-flex min-h-[28px] items-center text-[10px] uppercase tracking-[0.12em]"
+                >
+                  Fix the key or base URL
+                </button>
+              )}
+            </div>
+          ))}
         </div>
       )}
 

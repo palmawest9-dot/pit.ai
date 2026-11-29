@@ -27,11 +27,21 @@ function toDateStr(d: Date): string {
   return d.toISOString().split("T")[0];
 }
 
+const MODEL_ACRONYMS = new Set(["GPT", "OSS", "GLM", "API", "AI"]);
+
 function shortModel(model: string): string {
   if (model === "none") return "None";
-  const segments = model.split("/");
-  const last = segments[segments.length - 1];
-  return last.replace(/:free$/, "").replace(/-(\d)/, " $1");
+  const last = (model.split("/").pop() ?? model).replace(/:free$/, "");
+  return last
+    .split("-")
+    .map((segment) => {
+      if (!segment) return segment;
+      const upper = segment.toUpperCase();
+      if (MODEL_ACRONYMS.has(upper)) return upper;
+      if (/^\d/.test(segment)) return segment;
+      return segment.charAt(0).toUpperCase() + segment.slice(1);
+    })
+    .join("-");
 }
 
 function StatCard({
@@ -178,7 +188,7 @@ export default function StatsPage() {
           <h1 className="text-white font-semibold text-lg mb-1">Sign in to view stats</h1>
           <button
             onClick={() => setLocation("/")}
-            className="text-sm text-violet-300 hover:text-violet-200 hover:underline mt-2 block mx-auto"
+            className="text-sm text-[#c4b5fd] hover:text-[#ddd6fe] hover:underline mt-2 block mx-auto"
           >
             ← Back to Pit AI
           </button>

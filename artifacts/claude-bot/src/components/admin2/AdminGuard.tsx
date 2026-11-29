@@ -45,7 +45,7 @@ export function AdminGuard({ children }: Props) {
           <p className="text-sm text-white/50 mb-5">You don't have admin access to this area.</p>
           <button
             onClick={() => setLocation("/")}
-            className="text-sm text-violet-300 hover:text-violet-200 hover:underline"
+            className="text-sm text-[#c4b5fd] hover:text-[#ddd6fe] hover:underline"
           >
             ← Back to Pit AI
           </button>

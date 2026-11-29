@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { z } from "zod/v4";
-import { eq, asc } from "drizzle-orm";
-import { db, aiProviders } from "@workspace/db";
+import { eq, asc, like } from "drizzle-orm";
+import { db, aiProviders, appSettings } from "@workspace/db";
 import { requireAdmin } from "../../middlewares/require-admin";
 import { logAudit } from "../../lib/audit";
 import { encryptKey, decryptKey, maskKey } from "../../lib/crypto";
 import { normalizeProviderBaseUrl } from "../../lib/provider-url";
 import { filterModelsForProvider } from "../../lib/model-catalogue";
+import { setJsonSetting } from "../../lib/bot-settings";
 
 const router = Router();
 
@@ -60,6 +61,7 @@ router.get("/", requireAdmin("viewer"), async (_req, res) => {
 // Express does not read "models" as an id.
 router.get("/models", requireAdmin("viewer"), async (_req, res) => {
   const rows = await db.select().from(aiProviders).orderBy(asc(aiProviders.createdAt));
+  const probes = await storedProbes();
   const feed = await Promise.all(
     rows
       // Only providers that actually hold a key contribute models. With no key a
@@ -76,6 +78,7 @@ router.get("/models", requireAdmin("viewer"), async (_req, res) => {
           models,
           defaultModel: models.includes(r.defaultModel) ? r.defaultModel : models[0] ?? "",
           tier: await providerTier(r),
+          probe: probes.get(r.id) ?? null,
         };
       })
   );
@@ -281,11 +284,45 @@ interface ModelProbe {
   status?: number;
   url: string;
   models: string[];
+  /** How many ids the endpoint listed before filtering. */
+  listed: number;
   /** Ids the endpoint listed that this provider does not ship (see model-catalogue). */
-  dropped?: number;
+  ignored: string[];
   /** Which candidate URL answered with how many ids — shown by the Test panel. */
   sources: Array<{ url: string; count: number }>;
   error?: string;
+}
+
+const PROBE_SETTING_PREFIX = "provider-probe:";
+
+/** Remember what a key's own endpoint listed, so the picker can explain a gap. */
+export async function rememberProbe(rowId: number, probe: ModelProbe): Promise<void> {
+  await setJsonSetting(`${PROBE_SETTING_PREFIX}${rowId}`, {
+    at: new Date().toISOString(),
+    listed: probe.listed,
+    usable: probe.models.length,
+    ignored: probe.ignored,
+    ok: probe.reachable,
+    status: probe.status,
+  });
+}
+
+async function storedProbes(): Promise<Map<number, unknown>> {
+  const rows = await db
+    .select()
+    .from(appSettings)
+    .where(like(appSettings.settingKey, `${PROBE_SETTING_PREFIX}%`));
+  const map = new Map<number, unknown>();
+  for (const row of rows) {
+    const id = Number(row.settingKey.slice(PROBE_SETTING_PREFIX.length));
+    if (!Number.isFinite(id)) continue;
+    try {
+      map.set(id, JSON.parse(row.settingValueJson));
+    } catch {
+      // A corrupt probe record just means no note on the card.
+    }
+  }
+  return map;
 }
 
 const PROBE_BUDGET_MS = 15_000;
@@ -365,7 +402,8 @@ export async function probeModelList(target: ProbeTarget): Promise<ModelProbe> {
 
   models.sort((a, b) => a.localeCompare(b));
   const kept = filterModelsForProvider(target.providerName, models);
-  const dropped = models.length - kept.length;
+  const keptLower = new Set(kept.map((m) => m.toLowerCase()));
+  const ignored = models.filter((m) => !keptLower.has(m.toLowerCase()));
   const best = sources.reduce<{ url: string; count: number } | undefined>(
     (acc, source) => (!acc || source.count > acc.count ? source : acc),
     undefined
@@ -375,7 +413,8 @@ export async function probeModelList(target: ProbeTarget): Promise<ModelProbe> {
     status: answered ? status : (rejected ?? lastFailure),
     url: best?.url ?? urls[0] ?? "",
     models: kept,
-    dropped,
+    listed: models.length,
+    ignored,
     sources,
     error: answered ? undefined : error ?? "Connection failed",
   };
@@ -476,6 +515,7 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
     return;
   }
   const probe = await probeProviderModels(row);
+  await rememberProbe(row.id, probe);
   await logAudit({
     adminUserId: req.adminUserId ?? null,
     action: "test_connection",
@@ -495,7 +535,9 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
     status: probe.status,
     url: probe.url,
     models: probe.models,
-    dropped: probe.dropped,
+    listed: probe.listed,
+    ignored: probe.ignored,
+    dropped: probe.ignored.length,
     sources: probe.sources,
     modelCount: probe.models.length,
     tier: await providerTier(row),
@@ -515,46 +557,59 @@ router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
   if (!row) { res.status(404).json({ error: "Not found" }); return; }
 
   const probe = await probeProviderModels(row);
+  await rememberProbe(row.id, probe);
   const found = probe.models;
   // A gateway key answers one combined list. Keep only what this provider really
   // ships and drop ids an earlier discovery copied in (a GPT id under Anthropic).
-  const known = row.models.filter((m) => filterModelsForProvider(row.providerName, [m]).length > 0);
   if (found.length === 0) {
+    // The key answered and listed ids, but none this provider ships: it cannot
+    // route this family at all. Clear the saved list so the card and the picker
+    // agree on zero instead of offering a model that fails at send time.
+    const servedNothing = probe.reachable && probe.listed > 0;
+    let saved = row.models;
+    if (servedNothing && (row.models.length > 0 || row.defaultModel !== "")) {
+      const [updated] = await db
+        .update(aiProviders)
+        .set({ models: [], defaultModel: "", updatedAt: new Date() })
+        .where(eq(aiProviders.id, id))
+        .returning();
+      saved = updated?.models ?? [];
+    }
     await logAudit({
       adminUserId: req.adminUserId ?? null,
       action: "discover_models",
       entityType: "ai_provider",
       entityId: row.id,
       metadata: probe.reachable
-        ? { ok: false, status: probe.status, modelCount: 0, kept: row.models.length }
-        : { ok: false, error: probe.error, kept: row.models.length },
+        ? { ok: false, status: probe.status, modelCount: 0, listed: probe.listed, kept: saved.length }
+        : { ok: false, error: probe.error, kept: saved.length },
       req,
     });
     res.json({
       ok: false,
       status: probe.status,
       error: probe.reachable
-        ? `The provider answered HTTP ${probe.status ?? "?"} without a model list`
+        ? `The provider answered HTTP ${probe.status ?? "?"} with ${probe.listed} model id${probe.listed === 1 ? "" : "s"}, none of which this provider ships`
         : probe.error ?? "Provider unreachable",
       models: [],
       modelCount: 0,
+      listed: probe.listed,
+      ignored: probe.ignored,
       added: [],
-      saved: row.models,
+      saved,
     });
     return;
   }
 
-  const merged = [...known];
-  const added: string[] = [];
-  for (const model of found) {
-    if (!merged.includes(model)) {
-      merged.push(model);
-      added.push(model);
-    }
-  }
-  const dropped = row.models.length - known.length;
+  // The key's own list is authoritative: a model it does not list is not offered.
+  const keptLower = new Set(found.map((m) => m.toLowerCase()));
+  const merged = found.filter((m, i) => found.indexOf(m) === i);
+  const added = merged.filter((m) => !row.models.some((s) => s.toLowerCase() === m.toLowerCase()));
+  const dropped = row.models.filter((m) => !keptLower.has(m.toLowerCase())).length;
   const defaultModel =
-    row.defaultModel && merged.includes(row.defaultModel) ? row.defaultModel : merged[0] ?? "";
+    row.defaultModel && merged.some((m) => m.toLowerCase() === row.defaultModel.toLowerCase())
+      ? merged.find((m) => m.toLowerCase() === row.defaultModel.toLowerCase()) ?? merged[0]
+      : merged[0] ?? "";
 
   let saved = row.models;
   if (added.length > 0 || dropped > 0 || defaultModel !== row.defaultModel) {
@@ -585,6 +640,8 @@ router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
     status: probe.status,
     models: found,
     modelCount: found.length,
+    listed: probe.listed,
+    ignored: probe.ignored,
     dropped,
     added,
     saved,

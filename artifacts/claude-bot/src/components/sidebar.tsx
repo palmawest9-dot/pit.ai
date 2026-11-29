@@ -43,6 +43,11 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
   const { requireAuth } = useAuthModal();
   const isAuthed = status === "authenticated";
   const wasAuthed = useRef(isAuthed);
+  // Navigation closes the phone drawer, where it covers the conversation.
+  // On desktop the sidebar is part of the layout, so it stays open.
+  const closeDrawer = () => {
+    if (window.matchMedia("(max-width: 767px)").matches) onClose();
+  };
 
   // On phones the drawer covers the chat, so signing in from it hands the screen
   // back to the conversation. Desktop keeps the sidebar in the layout.
@@ -136,7 +141,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
               }
               queryClient.invalidateQueries({ queryKey: getListAnthropicConversationsQueryKey() });
               setLocation(`/c/${newConv.id}`);
-              onClose();
+              closeDrawer();
             },
           }
         );
@@ -160,7 +165,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
 
   const handleSelect = (id: number) => {
     setLocation(`/c/${id}`);
-    onClose();
+    closeDrawer();
   };
 
   return (
@@ -539,7 +544,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           <button
             onClick={() => {
               setLocation("/dashboard");
-              onClose();
+              closeDrawer();
             }}
             className={cn(
               "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
@@ -556,7 +561,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           <button
             onClick={() => {
               setLocation("/keys");
-              onClose();
+              closeDrawer();
             }}
             className={cn(
               "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
@@ -573,7 +578,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
           <button
             onClick={() => {
               setLocation("/stats");
-              onClose();
+              closeDrawer();
             }}
             className={cn(
               "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
@@ -591,7 +596,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
             <button
               onClick={() => {
                 setLocation("/admin");
-                onClose();
+                closeDrawer();
               }}
               className={cn(
                 "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",

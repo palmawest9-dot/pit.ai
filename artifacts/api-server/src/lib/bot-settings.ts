@@ -3,7 +3,7 @@ import { db, appSettings } from "@workspace/db";
 
 const BOT_MEMORY_KEY = "bot.memory_enabled";
 
-async function getJsonSetting(key: string): Promise<unknown> {
+export async function getJsonSetting(key: string): Promise<unknown> {
   const [row] = await db
     .select()
     .from(appSettings)
@@ -16,7 +16,7 @@ async function getJsonSetting(key: string): Promise<unknown> {
   }
 }
 
-async function setJsonSetting(key: string, value: unknown): Promise<void> {
+export async function setJsonSetting(key: string, value: unknown): Promise<void> {
   const json = JSON.stringify(value);
   const [existing] = await db
     .select()

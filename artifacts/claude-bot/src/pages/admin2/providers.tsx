@@ -113,7 +113,11 @@ export default function ProvidersPage({ me: _me, initialEditing }: ProvidersPage
       <div className="flex items-center justify-between mb-5">
         <div>
           <h1 className="text-xl font-semibold text-white">AI Providers</h1>
-          <p className="text-sm text-white/40 mt-0.5">{providers?.length ?? 0} configured</p>
+          <p className="text-sm text-[#c7cad1] mt-0.5">
+            {!providers?.length
+              ? "Nothing configured yet"
+              : `${providers.length} saved · ${providers.filter((p) => p.isActive).length} enabled`}
+          </p>
         </div>
         <Button size="sm" onClick={() => setEditing("new")}>
           <Plus className="w-4 h-4 mr-1" />New Provider

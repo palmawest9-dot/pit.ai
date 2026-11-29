@@ -64,7 +64,9 @@ const SLOTS: KeySlot[] = [
     placeholder: "sk-…",
     baseUrl: "https://api.openai.com/v1",
     defaultModel: "gpt-4o",
-    models: ["gpt-4o", "openai/gpt-oss-120b:free"],
+    // Only models an OpenAI key serves. `openai/gpt-oss-120b:free` is an
+    // OpenRouter route, so it belongs to that card, not this one.
+    models: ["gpt-4o"],
     docs: "platform.openai.com → API keys",
   },
   {
@@ -121,7 +123,7 @@ function findBySlot(providers: Provider[], slot: KeySlot) {
 type TestState =
   | { status: "idle" }
   | { status: "testing" }
-  | { status: "ok"; message: string; models: string[]; at?: number }
+  | { status: "ok"; message: string; models: string[]; ignored?: string[]; at?: number }
   | { status: "fail"; message: string; at?: number };
 
 /**
@@ -325,13 +327,18 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
     onMutate: () => setTestState({ status: "testing" }),
     onSuccess: (r) => {
       const count = r.models?.length ?? 0;
-      const ignored = r.dropped ? ` · ${r.dropped} id${r.dropped === 1 ? "" : "s"} this provider does not ship ignored` : "";
+      const ignored = r.ignored ?? [];
+      const ignoredNote =
+        ignored.length > 0
+          ? ` · ${ignored.length} id${ignored.length === 1 ? "" : "s"} this provider does not ship ignored`
+          : "";
       setTest(
         r.ok
           ? {
               status: "ok",
-              message: `${r.status ? `Reachable · HTTP ${r.status}` : "Reachable"} · ${count} model${count === 1 ? "" : "s"}${ignored}`,
+              message: `${r.status ? `Reachable · HTTP ${r.status}` : "Reachable"} · ${count} model${count === 1 ? "" : "s"}${ignoredNote}`,
               models: r.models ?? [],
+              ignored,
               at: Date.now(),
             }
           : {
@@ -775,14 +782,53 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                     </li>
                   ))}
                 </ul>
+                {(testState.ignored ?? []).length > 0 && (
+                  <div className="mt-2 border-t border-[var(--kg-line)] pt-2">
+                    <p className="kg-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--kg-faint)]">
+                      {(testState.ignored ?? []).length} listed id
+                      {(testState.ignored ?? []).length === 1 ? "" : "s"} {slot.name} does not ship —
+                      ignored
+                    </p>
+                    <ul className="mt-1 flex max-h-24 flex-wrap gap-1 overflow-y-auto">
+                      {(testState.ignored ?? []).map((modelId) => (
+                        <li
+                          key={modelId}
+                          className="kg-mono max-w-full truncate rounded-[3px] border border-[var(--kg-line)] px-1.5 py-0.5 text-[10px] text-[var(--kg-muted)]"
+                        >
+                          {modelId}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
             )}
 
             {testState.status === "ok" && testState.models.length === 0 && (
-              <p className="kg-mono text-[10px] text-[var(--kg-faint)]">
-                The key answered but listed no models. Check that it may read the model list, or add
-                models by hand below.
-              </p>
+              <div className="rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] bg-[var(--kg-surface-2)] p-2.5">
+                {(testState.ignored ?? []).length > 0 ? (
+                  <>
+                    <p className="text-[11.5px] leading-relaxed text-[var(--kg-text)]">
+                      This key answered with {(testState.ignored ?? []).length} model id
+                      {(testState.ignored ?? []).length === 1 ? "" : "s"}, none of which {slot.name}{" "}
+                      ships. Nothing here can be routed, so no {slot.name} model is offered in the
+                      picker for this key.
+                    </p>
+                    <p className="kg-mono mt-1 text-[10px] leading-relaxed text-[var(--kg-muted)]">
+                      The gateway in the base URL lists these: {(testState.ignored ?? []).join(", ")}
+                    </p>
+                    <p className="kg-mono mt-1 text-[10px] leading-relaxed text-[var(--kg-faint)]">
+                      To chat with {slot.name} models, set this provider&apos;s base URL to the one the
+                      key was issued for (for example https://api.openai.com/v1) and save a key for it.
+                    </p>
+                  </>
+                ) : (
+                  <p className="kg-mono text-[10px] text-[var(--kg-faint)]">
+                    The key answered but listed no models. Check that it may read the model list, or
+                    add models by hand below.
+                  </p>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -793,7 +839,9 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
             <span className="text-[var(--kg-muted)]">{provider.defaultModel || "not set"}</span>
             {" · "}
             {(() => {
-              const list = provider.models.length ? provider.models : slot.models;
+              // The card counts what this key actually stores: a key that serves
+              // nothing must not look like it still offers a model.
+              const list = provider.models;
               const count = list.length;
               const free = freeCount(list);
               // OpenRouter mixes free and paid models; show both numbers so a

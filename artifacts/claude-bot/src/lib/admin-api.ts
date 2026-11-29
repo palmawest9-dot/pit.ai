@@ -46,6 +46,19 @@ export interface Chatbot {
   updatedAt: string;
 }
 
+/** What the last discovery saw on a key's own model endpoint. */
+export interface ProviderProbe {
+  at: string;
+  /** Ids the endpoint listed, before the provider catalogue filtered them. */
+  listed: number;
+  /** Of those, the ids this provider really ships (what the app can route). */
+  usable: number;
+  /** Names of the listed ids this provider does not ship. */
+  ignored: string[];
+  ok: boolean;
+  status?: number;
+}
+
 export interface ProviderModelFeed {
   id: number;
   providerName: string;
@@ -53,6 +66,7 @@ export interface ProviderModelFeed {
   models: string[];
   defaultModel: string;
   tier?: KeyTier;
+  probe?: ProviderProbe | null;
 }
 
 export interface AdminUser {
@@ -134,6 +148,8 @@ export const adminApi = {
         noKey?: boolean;
         models?: string[];
         modelCount?: number;
+        listed?: number;
+        ignored?: string[];
         dropped?: number;
       }>(`/providers/${id}/test`, { method: "POST" }),
     discover: (id: number) =>
@@ -144,6 +160,8 @@ export const adminApi = {
         models: string[];
         modelCount: number;
         added: string[];
+        listed?: number;
+        ignored?: string[];
         dropped?: number;
         saved: string[];
       }>(`/providers/${id}/discover`, { method: "POST" }),
