@@ -850,7 +850,7 @@ function WelcomeScreen({
             <span className="kg-live h-1.5 w-1.5 rounded-full bg-[var(--kg-accent)]" aria-hidden />
             <p className="kg-eyebrow">Pit bot — local keys, your models</p>
           </div>
-          <h1 className="max-w-[19ch] text-[clamp(1.9rem,5.4vw,2.9rem)] font-semibold leading-[1.08] tracking-[-0.03em] text-white">
+          <h1 className="max-w-[19ch] text-[clamp(1.9rem,5.4vw,2.9rem)] font-semibold leading-[1.16] tracking-[-0.02em] text-white [text-wrap:balance]">
             Bring your own key. Switch models in one keystroke.
           </h1>
           <p className="max-w-[52ch] text-[14px] leading-relaxed text-[var(--kg-muted)] sm:text-[15px]">
@@ -922,14 +922,28 @@ function WelcomeScreen({
                     )}
                   >
                     <span
-                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--kg-accent)]"
+                      className={cn(
+                        "h-1.5 w-1.5 shrink-0 rounded-full",
+                        availableModels.length === 0
+                          ? "bg-[var(--kg-danger)]"
+                          : "bg-[var(--kg-accent)]"
+                      )}
                       aria-hidden
                     />
-                    <span className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)] sm:inline">
-                      {providerLabel(selectedModel.tag)}
-                    </span>
+                    {availableModels.length === 0 ? (
+                      <span
+                        className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-danger)] sm:inline"
+                        title="No API key is configured yet — add one on the Keys screen"
+                      >
+                        No key
+                      </span>
+                    ) : (
+                      <span className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)] sm:inline">
+                        {providerLabel(selectedModel.tag)}
+                      </span>
+                    )}
                     <span className="text-[12.5px] font-medium text-[var(--kg-text)]">
-                      {selectedModel.shortLabel}
+                      {availableModels.length === 0 ? "Add a key" : selectedModel.shortLabel}
                     </span>
                     <ChevronDown
                       className={cn(
@@ -1066,7 +1080,7 @@ interface ChatAreaProps {
 export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: ChatAreaProps) {
   const [input, setInput] = useState("");
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
-  const [titleOpen, setTitleOpen] = useState(false);
+  const [titleOpen, setTitleOpen] = useState(true);
   const availableModels = useAvailableModels(MODELS);
   const [pendingModelId, setPendingModelId] = useState<string | null>(null);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);

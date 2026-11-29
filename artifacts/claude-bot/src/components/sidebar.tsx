@@ -385,7 +385,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                     onKeyDown={(e) => e.key === "Enter" && handleSelect(conv.id)}
                     className={cn(
                       "w-full group text-left flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-all duration-150 relative cursor-pointer overflow-hidden",
-                      isActive ? "text-white" : "text-white/70 hover:text-white",
+                      isActive ? "text-white" : "text-white/90 hover:text-white",
                     )}
                     style={
                       isActive
@@ -397,7 +397,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                               "inset 0 1px 0 rgba(255,255,255,0.06), 0 6px 22px rgba(124,58,237,0.22)",
                           }
                         : {
-                            background: "rgba(255,255,255,0.025)",
+                            background: "rgba(21,22,26,0.6)",
                             border: "1px solid rgba(255,255,255,0.07)",
                             boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
                           }
@@ -412,7 +412,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                     onMouseLeave={(e) => {
                       if (!isActive) {
                         const el = e.currentTarget as HTMLElement;
-                        el.style.background = "rgba(255,255,255,0.025)";
+                        el.style.background = "rgba(21,22,26,0.6)";
                         el.style.borderColor = "rgba(255,255,255,0.07)";
                       }
                     }}
@@ -451,7 +451,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
 
                     <div className="flex-1 min-w-0">
                       <p
-                        className="text-[12.5px] font-semibold leading-tight truncate"
+                        className="text-[13px] font-semibold leading-tight break-words text-white"
                         style={{ letterSpacing: "-0.01em" }}
                         title={conv.title}
                       >
