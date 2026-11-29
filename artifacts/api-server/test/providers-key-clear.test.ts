@@ -18,6 +18,7 @@ import {
 } from "@workspace/db";
 import { decryptKey, encryptKey } from "../src/lib/crypto.js";
 import { filterModelsForProvider } from "../src/lib/model-catalogue.js";
+import { servedModelsForRow } from "../src/lib/model-availability.js";
 import {
   modelFamily,
   resolveKeyedProviderForModel,
@@ -404,9 +405,9 @@ test("the picker feed carries every keyed provider, including ones outside the k
   assert.ok(groq, "a BYOK row holding a key was missing from the picker feed");
   assert.deepEqual(groq.models, ["llama-3.3-70b-versatile"]);
 });
-// ── Catalogue: a brand row offers only the models that brand really ships ──
+// ── Catalogue: a brand row offers every id its key lists for that brand ──
 
-test("the catalogue drops invented ids and ids from another provider", () => {
+test("the catalogue splits the key's list by name prefix and drops the other brand", () => {
   // Exactly the list the xpiki key returned on the Anthropic row.
   const listed = [
     "claude-sonnet-4-6",
@@ -427,19 +428,44 @@ test("the catalogue drops invented ids and ids from another provider", () => {
     "gpt-6.1-sol",
     "gpt-6.1-terra",
   ];
-  assert.deepEqual(filterModelsForProvider("anthropic", listed), [
-    "claude-sonnet-4-6",
-    "claude-opus-4-5",
-    "claude-haiku-4-5",
-  ]);
+  // Every claude-* id the key lists is offered, whether or not this build has
+  // ever heard of it; the gpt-* ones belong to the OpenAI row.
+  assert.deepEqual(
+    filterModelsForProvider("anthropic", listed),
+    listed.filter((id) => id.startsWith("claude-"))
+  );
+  // The OpenAI row takes the other half of the same list.
+  assert.deepEqual(
+    filterModelsForProvider("openai", listed),
+    listed.filter((id) => id.startsWith("gpt-"))
+  );
   // Release-date and namespaced spellings of a real id are the same model.
   assert.deepEqual(
     filterModelsForProvider("anthropic", ["claude-sonnet-4-5-20250929", "anthropic/claude-opus-4-6"]),
     ["claude-sonnet-4-5-20250929", "anthropic/claude-opus-4-6"]
   );
+  // Dotted and dashed spellings of one id collapse to one entry.
+  assert.deepEqual(filterModelsForProvider("openai", ["gpt-6.1-terra", "gpt-6-1-terra"]), [
+    "gpt-6.1-terra",
+  ]);
   // A row that is not one of the native brands (OpenRouter, any BYOK gateway)
   // legitimately lists anything and is never filtered.
   assert.deepEqual(filterModelsForProvider("openrouter", ["gpt-5.6-sol"]), ["gpt-5.6-sol"]);
+});
+
+test("a probe record from before the prefix rule still offers the ids its key listed", () => {
+  // Written by the old whitelist: only two ids survived into `models`, the rest
+  // of the key's list was parked in `ignored`.
+  const legacy = {
+    ok: true,
+    listed: 5,
+    models: ["claude-haiku-4-5", "claude-sonnet-4-6"],
+    ignored: ["claude-fable-5", "claude-opus-5", "gpt-5.6-sol"],
+  };
+  assert.deepEqual(
+    servedModelsForRow({ providerName: "anthropic", models: ["claude-haiku-4-5"] }, legacy),
+    ["claude-haiku-4-5", "claude-sonnet-4-6", "claude-fable-5", "claude-opus-5"]
+  );
 });
 
 test("models copied onto a brand row before the filter reach the picker feed clean", async () => {
@@ -462,8 +488,8 @@ test("models copied onto a brand row before the filter reach the picker feed cle
   const feed = (await res.json()) as Array<{ providerName: string; models: string[]; defaultModel: string }>;
   const mine = feed.find((p) => p.providerName === "anthropic" && p.models.includes("claude-sonnet-4-6"));
   assert.ok(mine, "the polluted row was missing from the feed");
-  assert.deepEqual(mine.models, ["claude-sonnet-4-6"]);
-  // A default model that is not real is not offered either.
+  assert.deepEqual(mine.models, ["claude-sonnet-4-6", "claude-fable-5", "claude-opus-5"]);
+  // A default model of another brand is not offered either.
   assert.equal(mine.defaultModel, "claude-sonnet-4-6");
   await db.delete(aiProviders).where(eq(aiProviders.id, row.id));
 });

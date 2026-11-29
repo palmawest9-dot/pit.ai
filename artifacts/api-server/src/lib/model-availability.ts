@@ -4,10 +4,10 @@
  * The keyring card, the chat picker and the chat route all read from here, so a
  * model count can never disagree with the list beside it. A provider row keeps
  * every model ever saved for it; the last probe of the key's own `/models`
- * endpoint decides which of those the key lists *now*, and only those are
- * offered. Nothing is deleted: the ones it does not list are named on the key
- * card, so a model leaving the picker is visible, and restoring the key (or its
- * base URL) brings them back.
+ * endpoint decides what is offered *now*: every id it lists whose brand prefix
+ * names this row, whether or not it was ever saved. Nothing is deleted, and the
+ * saved models the key no longer lists are named on the key card, so a model
+ * leaving the picker is visible.
  */
 import { like, and, eq } from "drizzle-orm";
 import { db, appSettings, aiProviders } from "@workspace/db";
@@ -22,7 +22,7 @@ export interface StoredProbe {
   listed?: number;
   /** How many of those this provider really ships. */
   usable?: number;
-  /** Ids the endpoint listed that this provider does not ship. */
+  /** Ids the endpoint listed that belong to another brand (named on the card). */
   ignored?: string[];
   ok?: boolean;
   status?: number;
@@ -30,12 +30,27 @@ export interface StoredProbe {
   models?: string[];
 }
 
-/** The ids the key listed, or null when there is no usable probe record. */
+/**
+ * The ids the key listed, or null when there is no usable probe record.
+ *
+ * `ignored` is folded back in: it holds ids the endpoint listed that this row
+ * did not keep, so `models` + `ignored` is the key's whole list — including for
+ * probe records written before the ids were attributed by name prefix.
+ */
 export function probedModelIds(probe: StoredProbe | null | undefined): string[] | null {
   if (!probe || probe.ok !== true) return null;
   if (!Array.isArray(probe.models)) return null;
   if (typeof probe.listed !== "number" || probe.listed <= 0) return null;
-  return probe.models;
+  const ignored = Array.isArray(probe.ignored) ? probe.ignored : [];
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const id of [...probe.models, ...ignored]) {
+    const key = id.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(id);
+  }
+  return out;
 }
 
 type ProviderRow = typeof aiProviders.$inferSelect;
@@ -47,12 +62,15 @@ export function servedModelsForRow(
 ): string[] {
   const saved = filterModelsForProvider(row.providerName, row.models);
   const listed = probedModelIds(probe);
-  // No probe yet: offer what was saved. Once the key has answered, only what it
-  // lists is offered — a gateway that lists 16 ids and ships 0 of this brand
-  // serves nothing here, and sending one of the others answers 400.
   if (!listed) return saved;
-  const served = new Set(listed.map((id) => id.trim().toLowerCase()));
-  return saved.filter((id) => served.has(id.trim().toLowerCase()));
+  // The key's own list is the offer: every id it lists that names this row's
+  // brand is served, saved or not. An id it never listed (gpt-4o on an xpiki
+  // key) is not offered, and the key card says why. Saved models keep the
+  // spelling the row stored.
+  const savedByKey = new Map(saved.map((id) => [id.trim().toLowerCase(), id]));
+  return filterModelsForProvider(row.providerName, listed).map(
+    (id) => savedByKey.get(id.trim().toLowerCase()) ?? id
+  );
 }
 
 /**

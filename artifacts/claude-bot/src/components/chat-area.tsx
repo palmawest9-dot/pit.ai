@@ -8,6 +8,7 @@ import {
 import { ModelPicker, providerLabel, type ModelOption } from "@/components/model-picker";
 import {
   useAvailableModels,
+  useHiddenModels,
   useProviderGaps,
   modelKey,
   modelFamily,
@@ -673,6 +674,7 @@ function WelcomeScreen({
   });
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const availableModels = useAvailableModels(MODELS);
+  const hiddenModels = useHiddenModels(MODELS);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const modelBtnRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -843,13 +845,27 @@ function WelcomeScreen({
           <span aria-hidden>/</span>
           <span>chat</span>
         </nav>
-        <button
-          onClick={() => setLocation("/keys")}
-          className="kg-btn kg-btn-ghost kg-focus"
-        >
-          <KeyRound className="h-3.5 w-3.5" aria-hidden />
-          API keys
-        </button>
+        <div className="flex items-center gap-1.5">
+          {/* The sidebar is a drawer on a phone, so its sign-in link is not
+              reachable there: give the guest one in the rail as well. */}
+          {status === "unauthenticated" && (
+            <button
+              onClick={() => requireAuth(() => {})}
+              data-testid="welcome-signin"
+              aria-label="Sign in to save your chats"
+              className="kg-btn kg-btn-ghost kg-focus"
+            >
+              Sign in
+            </button>
+          )}
+          <button
+            onClick={() => setLocation("/keys")}
+            className="kg-btn kg-btn-ghost kg-focus"
+          >
+            <KeyRound className="h-3.5 w-3.5" aria-hidden />
+            API keys
+          </button>
+        </div>
       </header>
 
       <div
@@ -885,6 +901,7 @@ function WelcomeScreen({
             >
               <ModelPicker
                 models={availableModels}
+                hiddenModels={hiddenModels}
                 currentModelId={welcomeModel}
                 onSelect={(id) => {
                   setWelcomeModel(id);
@@ -1063,6 +1080,7 @@ function WelcomeScreen({
             <div className="max-h-[52dvh] overflow-y-auto overscroll-contain px-3 pb-3">
               <ModelPicker
                 models={availableModels}
+                hiddenModels={hiddenModels}
                 currentModelId={welcomeModel}
                 onSelect={(id) => {
                   setWelcomeModel(id);
@@ -1096,6 +1114,7 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [titleOpen, setTitleOpen] = useState(true);
   const availableModels = useAvailableModels(MODELS);
+  const hiddenModels = useHiddenModels(MODELS);
   const gaps = useProviderGaps();
   const [pendingModelId, setPendingModelId] = useState<string | null>(null);
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
@@ -1536,6 +1555,7 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
           <div className="mx-auto max-w-[440px]">
             <ModelPicker
               models={availableModels}
+              hiddenModels={hiddenModels}
               currentModelId={currentModel.id}
               onSelect={handleModelChange}
               onManageKeys={() => setLocation("/keys")}
@@ -1579,6 +1599,7 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
             <div className="max-h-[52dvh] overflow-y-auto overscroll-contain px-3 pb-3">
               <ModelPicker
                 models={availableModels}
+                hiddenModels={hiddenModels}
                 currentModelId={currentModel.id}
                 onSelect={handleModelChange}
                 onManageKeys={() => {

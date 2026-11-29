@@ -55,14 +55,18 @@ export function ModelPicker({
   currentModelId,
   onSelect,
   onManageKeys,
+  hiddenModels,
 }: {
   models: readonly ModelOption[];
   currentModelId: string;
   onSelect: (id: string) => void;
   onManageKeys?: () => void;
+  /** Seeded models left out of the rail, with the reason to show. */
+  hiddenModels?: readonly { id: string; reason: "no-key" | "not-listed"; provider?: string }[];
 }) {
   const [freeOnly, setFreeOnly] = useState(true);
   const gaps = useProviderGaps();
+  const notListed = (hiddenModels ?? []).filter((m) => m.reason === "not-listed");
   const { hasKey: hasOpenRouterKey, tier: openRouterTier } = useOpenRouterKey();
   // A free-tier key cannot run paid OpenRouter models, so they are not offered at
   // all; a paid key gets the toggle (it starts on the free view).
@@ -135,8 +139,8 @@ export function ModelPicker({
                 {gap.label} — key cannot route any model
               </p>
               <p className="mt-1 text-[11px] leading-relaxed text-[var(--kg-muted)]">
-                Its key answered with {gap.listed} id{gap.listed === 1 ? "" : "s"}, none of which{" "}
-                {gap.label} ships
+                Its key answered with {gap.listed} id{gap.listed === 1 ? "" : "s"}, none of them a{" "}
+                {gap.label} model
                 {gap.ignored.length > 0 ? (
                   <>
                     {": "}
@@ -159,6 +163,19 @@ export function ModelPicker({
               )}
             </div>
           ))}
+        </div>
+      )}
+
+      {notListed.length > 0 && (
+        <div data-testid="model-picker-not-listed" className="border-b border-[var(--kg-line)] px-3 py-2">
+          <p className="text-[11px] leading-relaxed text-[var(--kg-muted)]">
+            Hidden — the key does not list{" "}
+            <span className="kg-mono text-[10.5px] text-[var(--kg-text)]">
+              {notListed.map((m) => m.id).slice(0, 4).join(", ")}
+              {notListed.length > 4 ? ` +${notListed.length - 4} more` : ""}
+            </span>
+            . Only the models a key lists can answer, so they stay out of the rail.
+          </p>
         </div>
       )}
 

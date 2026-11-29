@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Link2,
   Loader2,
   Lock,
   Pause,
@@ -18,7 +19,7 @@ import {
   Zap,
 } from "lucide-react";
 import { adminApi, type Provider } from "@/lib/admin-api";
-import { useAutoDiscoverModels, freeCount } from "@/lib/provider-models";
+import { useAutoDiscoverModels, freeCount, modelKey } from "@/lib/provider-models";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 
@@ -195,6 +196,7 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const [baseUrlDraft, setBaseUrlDraft] = useState(provider?.baseUrl ?? slot.baseUrl);
+  const [modelDraft, setModelDraft] = useState("");
   useEffect(() => {
     setBaseUrlDraft(provider?.baseUrl ?? slot.baseUrl);
   }, [provider?.baseUrl, slot.baseUrl]);
@@ -330,7 +332,7 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
       const ignored = r.ignored ?? [];
       const ignoredNote =
         ignored.length > 0
-          ? ` · ${ignored.length} id${ignored.length === 1 ? "" : "s"} this provider does not ship ignored`
+          ? ` · ${ignored.length} id${ignored.length === 1 ? "" : "s"} for another provider kept off this card`
           : "";
       setTest(
         r.ok
@@ -362,7 +364,7 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
     mutationFn: (models: string[]) => {
       const current = provider?.models ?? [];
       const merged = [...current];
-      for (const id of models) if (!merged.includes(id)) merged.push(id);
+      for (const id of models) if (!merged.some((m) => modelKey(m) === modelKey(id))) merged.push(id);
       const defaultModel =
         provider?.defaultModel && merged.includes(provider.defaultModel)
           ? provider.defaultModel
@@ -386,6 +388,25 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
       }),
   });
 
+  // Adding a model by hand: always available once a key is saved, so a model a
+  // gateway serves but does not list can still be put on the card.
+  const addModel = useMutation({
+    mutationFn: (id: string) => {
+      const current = provider?.models ?? [];
+      const merged = current.some((m) => modelKey(m) === modelKey(id)) ? current : [...current, id];
+      return adminApi.providers.update(provider!.id, {
+        models: merged,
+        defaultModel: provider?.defaultModel || id,
+      });
+    },
+    onSuccess: async () => {
+      setModelDraft("");
+      await refresh();
+    },
+    onError: (e) =>
+      setError(e instanceof Error ? e.message : "Could not add that model"),
+  });
+
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const value = draft.trim();
@@ -405,13 +426,14 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
   const masked = provider?.apiKeyMasked ?? null;
   const configured = Boolean(provider);
 
-  // Models the test found that the provider row does not store yet, so
-  // "Add all" says how much it will actually change.
+  // Models the test found that the provider row does not store yet, so "Add all"
+  // says how much it will actually change. Ids compare the way the catalogue
+  // does (case, `:free`, `vendor/` and dots) so a saved model never looks
+  // missing, and a missing model never looks saved.
   const savedModels = provider?.models ?? [];
+  const savedKeys = new Set(savedModels.map(modelKey));
   const pendingModels =
-    testState.status === "ok"
-      ? testState.models.filter((id) => !savedModels.includes(id))
-      : [];
+    testState.status === "ok" ? testState.models.filter((id) => !savedKeys.has(modelKey(id))) : [];
 
   return (
     <section
@@ -513,60 +535,15 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
           <form
             id={`${inputId}-form`}
             onSubmit={submit}
-            className="kg-enter space-y-2 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] bg-[#0d0f12] p-3"
+            className="kg-enter space-y-3 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line-strong,#3a3f46)] bg-[#0d0f12] p-3"
           >
-            <label
-              htmlFor={inputId}
-              className="kg-mono block text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]"
-            >
-              New key · {slot.slug}
-            </label>
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <input
-                  id={inputId}
-                  name={inputId}
-                  type={reveal ? "text" : "password"}
-                  autoComplete="off"
-                  spellCheck={false}
-                  value={draft}
-                  onChange={(e) => {
-                    setDraft(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  placeholder={slot.placeholder}
-                  aria-invalid={Boolean(error)}
-                  aria-describedby={`${inputId}-help`}
-                  className="kg-field pr-11"
-                />
-                <button
-                  type="button"
-                  onClick={() => setReveal((v) => !v)}
-                  aria-label={reveal ? "Hide key" : "Show key"}
-                  className="kg-focus absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] hover:text-[var(--kg-text)]"
-                >
-                  {reveal ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
-              <button
-                type="submit"
-                disabled={save.isPending}
-                className="kg-btn kg-btn-primary kg-focus shrink-0 px-4"
-              >
-                {save.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-                ) : (
-                  <Check className="h-4 w-4" aria-hidden />
-                )}
-                Save
-              </button>
-            </div>
-            <div className="pt-1">
+            <div>
               <label
                 htmlFor={`${inputId}-base`}
-                className="kg-mono mb-1 block text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]"
+                className="kg-mono mb-1 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[var(--kg-text)]"
               >
-                Base URL · used for test, discovery and chat
+                <Link2 className="h-3.5 w-3.5" aria-hidden />
+                Base URL (endpoint)
               </label>
               <input
                 id={`${inputId}-base`}
@@ -581,9 +558,58 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                   if (error) setError(null);
                 }}
                 placeholder={slot.baseUrl}
+                aria-describedby={`${inputId}-base-help`}
                 data-testid={`input-base-url-${slot.key}`}
-                className="kg-field"
+                className="kg-field border border-[var(--kg-line-strong,#3a3f46)] bg-[#14171b]"
               />
+              <p
+                id={`${inputId}-base-help`}
+                className="mt-1 text-[11px] leading-relaxed text-[var(--kg-muted)]"
+              >
+                Used for test, discovery and chat. Leave it as{" "}
+                <span className="kg-mono text-[10.5px] text-[var(--kg-text)]">{slot.baseUrl}</span>{" "}
+                for {slot.name}; point it at your gateway (for example{" "}
+                <span className="kg-mono text-[10.5px] text-[var(--kg-text)]">
+                  https://api.xpiki.com
+                </span>
+                ) when the key was issued somewhere else.
+              </p>
+            </div>
+            <div>
+              <label
+                htmlFor={inputId}
+                className="kg-mono mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[var(--kg-text)]"
+              >
+                {masked ? "Replace key" : "New key"} · {slot.slug}
+              </label>
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <input
+                    id={inputId}
+                    name={inputId}
+                    type={reveal ? "text" : "password"}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={draft}
+                    onChange={(e) => {
+                      setDraft(e.target.value);
+                      if (error) setError(null);
+                    }}
+                    placeholder={slot.placeholder}
+                    aria-invalid={Boolean(error)}
+                    aria-describedby={`${inputId}-help`}
+                    className="kg-field pr-11"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setReveal((v) => !v)}
+                    aria-label={reveal ? "Hide key" : "Show key"}
+                    className="kg-focus absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] hover:text-[var(--kg-text)]"
+                  >
+                    {reveal ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
             </div>
             {error ? (
               <p id={`${inputId}-help`} role="alert" className="text-[11px] text-[var(--kg-danger)]">
@@ -595,9 +621,20 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                 only ever sees a mask.
               </p>
             )}
+            <button
+              type="submit"
+              disabled={save.isPending}
+              className="kg-btn kg-btn-primary kg-focus w-full"
+            >
+              {save.isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+              ) : (
+                <Check className="h-4 w-4" aria-hidden />
+              )}
+              Save key and base URL
+            </button>
           </form>
         )}
-
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--kg-line)] pt-2.5">
           <p
             className="kg-mono min-w-0 break-all text-[10px] text-[var(--kg-faint)]"
@@ -606,6 +643,22 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
           >
             Base URL · {provider?.baseUrl ?? slot.baseUrl}
           </p>
+          <button
+            type="button"
+            onClick={() => {
+              setEditing(true);
+              setError(null);
+              requestAnimationFrame(() =>
+                document.getElementById(`${inputId}-base`)?.focus()
+              );
+            }}
+            data-testid={`button-edit-base-url-${slot.key}`}
+            aria-label={`Change the ${slot.name} base URL`}
+            className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
+          >
+            <Link2 className="h-3.5 w-3.5" aria-hidden />
+            Base URL
+          </button>
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {provider && masked && !confirmRemove && (
               <button
@@ -749,22 +802,30 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                       return `${saved} saved (${fixed} built-in + ${discovered} discovered) · the key lists ${listed} right now; the rest stay saved but are not offered until the key lists them.`;
                     })()}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => addAll.mutate(pendingModels)}
-                    disabled={addAll.isPending || pendingModels.length === 0}
-                    data-testid={`button-add-all-${slot.key}`}
-                    className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
-                  >
-                    {addAll.isPending ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                    ) : pendingModels.length === 0 ? (
-                      <Check className="h-3.5 w-3.5" aria-hidden />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" aria-hidden />
-                    )}
-                    {pendingModels.length === 0 ? "All added" : "Add all"}
-                  </button>
+                  {pendingModels.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => addAll.mutate(pendingModels)}
+                      disabled={addAll.isPending}
+                      data-testid={`button-add-all-${slot.key}`}
+                      className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
+                    >
+                      {addAll.isPending ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                      ) : (
+                        <Plus className="h-3.5 w-3.5" aria-hidden />
+                      )}
+                      Add {pendingModels.length} to this key
+                    </button>
+                  ) : (
+                    <p
+                      className="kg-mono flex items-center gap-1 text-[9.5px] text-[var(--kg-faint)]"
+                      data-testid={`all-added-${slot.key}`}
+                    >
+                      <Check className="h-3 w-3 text-[var(--kg-accent)]" aria-hidden />
+                      all {testState.models.length} saved
+                    </p>
+                  )}
                 </div>
                 <ul className="mt-2 flex max-h-36 flex-wrap gap-1 overflow-y-auto">
                   {testState.models.map((modelId) => (
@@ -786,8 +847,8 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                   <div className="mt-2 border-t border-[var(--kg-line)] pt-2">
                     <p className="kg-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--kg-faint)]">
                       {(testState.ignored ?? []).length} listed id
-                      {(testState.ignored ?? []).length === 1 ? "" : "s"} {slot.name} does not ship —
-                      ignored
+                      {(testState.ignored ?? []).length === 1 ? "" : "s"} from another provider — kept
+                      off this card
                     </p>
                     <ul className="mt-1 flex max-h-24 flex-wrap gap-1 overflow-y-auto">
                       {(testState.ignored ?? []).map((modelId) => (
@@ -810,9 +871,10 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                   <>
                     <p className="text-[11.5px] leading-relaxed text-[var(--kg-text)]">
                       This key answered with {(testState.ignored ?? []).length} model id
-                      {(testState.ignored ?? []).length === 1 ? "" : "s"}, none of which {slot.name}{" "}
-                      ships. Nothing here can be routed, so no {slot.name} model is offered in the
-                      picker for this key.
+                      {(testState.ignored ?? []).length === 1 ? "" : "s"}, none of them a{" "}
+                      {slot.name} model — they name another provider, so they are listed under
+                      that provider&apos;s card instead. No {slot.name} model is offered for this
+                      key.
                     </p>
                     <p className="kg-mono mt-1 text-[10px] leading-relaxed text-[var(--kg-muted)]">
                       The gateway in the base URL lists these: {(testState.ignored ?? []).join(", ")}
@@ -830,6 +892,55 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {provider && provider.apiKeyMasked && (
+          <div className="mt-2 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] p-2">
+            <label
+              htmlFor={`${inputId}-model`}
+              className="kg-mono mb-1 block text-[9.5px] uppercase tracking-[0.12em] text-[var(--kg-muted)]"
+            >
+              Add a model by id
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                id={`${inputId}-model`}
+                name={`${inputId}-model`}
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                value={modelDraft}
+                onChange={(e) => setModelDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const id = modelDraft.trim();
+                    if (id) addModel.mutate(id);
+                  }
+                }}
+                placeholder={slot.defaultModel || "model-id"}
+                data-testid={`input-add-model-${slot.key}`}
+                className="kg-field kg-mono min-w-0 flex-1 text-[11px]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const id = modelDraft.trim();
+                  if (id) addModel.mutate(id);
+                }}
+                disabled={modelDraft.trim().length === 0 || addModel.isPending}
+                data-testid={`button-add-model-${slot.key}`}
+                className="kg-btn kg-btn-ghost kg-focus min-h-[36px] shrink-0 px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
+              >
+                {addModel.isPending ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" aria-hidden />
+                )}
+                Add model
+              </button>
+            </div>
           </div>
         )}
 

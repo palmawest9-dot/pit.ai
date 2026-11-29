@@ -312,34 +312,92 @@ export function useAvailableModels(base: readonly ModelOption[]): ModelOption[] 
     enabled: status === "authenticated",
   });
   return useMemo(() => {
-    const merged = mergeModels(base, data ?? []);
-    if (!availability.data) return merged; // no admin view: never hide the rail
-    const configured = new Set(
-      [...(availability.data.providers ?? []), ...(availability.data.env ?? [])].map((p) =>
-        p.toLowerCase()
-      )
-    );
-    // The key's own model list is authoritative for its family. A gateway key
-    // can answer HTTP 200 and list nothing this provider ships (xpiki under an
-    // OpenAI row); offering a model it did not list fails at send time with a
-    // 400, so only what the key lists now is offered.
-    const servedByTag = new Map<string, Set<string>>();
-    for (const provider of data ?? []) {
-      const probe = provider.probe;
-      if (!probe || probe.listed === 0) continue;
-      const tag =
-        TAG_BY_PROVIDER[provider.providerName.trim().toLowerCase()] ??
-        tagForProvider(provider.providerName);
-      const served = servedByTag.get(tag) ?? new Set<string>();
-      for (const id of provider.models) served.add(modelKey(id));
-      servedByTag.set(tag, served);
+    const live = availability.data;
+    if (!live) return mergeModels(base, data ?? []); // no admin view: never hide the rail
+    return partitionModels(base, data ?? [], live).shown;
+  }, [base, data, availability.data]);
+}
+
+/** A seeded model this deployment will not offer, and why. */
+export interface HiddenModel {
+  id: string;
+  tag: string;
+  reason: "no-key" | "not-listed";
+  provider?: string;
+}
+
+/**
+ * One place that decides which models are offered, and which seeded ones are
+ * not. Every id a key lists for its family is served (the server splits the
+ * catalogue by name prefix); a seeded model is offered only while its family is
+ * keyed and its own key lists it — `gpt-4o` on an xpiki key is not, and the
+ * picker says so instead of dropping it silently.
+ */
+function partitionModels(
+  base: readonly ModelOption[],
+  rows: readonly ProviderModelFeed[],
+  availability: { providers?: string[]; env?: string[] }
+): { shown: ModelOption[]; hidden: HiddenModel[] } {
+  const merged = mergeModels(base, rows);
+  const configured = new Set(
+    [...(availability.providers ?? []), ...(availability.env ?? [])].map((p) => p.toLowerCase())
+  );
+  // The key's own model list is authoritative for its family: offering a model
+  // it did not list fails at send time with a 400.
+  const servedByTag = new Map<string, Set<string>>();
+  const labelByTag = new Map<string, string>();
+  for (const provider of rows) {
+    const probe = provider.probe;
+    if (!probe || probe.listed === 0) continue;
+    const tag =
+      TAG_BY_PROVIDER[provider.providerName.trim().toLowerCase()] ??
+      tagForProvider(provider.providerName);
+    const served = servedByTag.get(tag) ?? new Set<string>();
+    for (const id of provider.models) served.add(modelKey(id));
+    servedByTag.set(tag, served);
+    labelByTag.set(tag, provider.label || provider.providerName);
+  }
+  const shown: ModelOption[] = [];
+  const hidden: HiddenModel[] = [];
+  for (const m of merged) {
+    if (m.badge === "discovered") {
+      shown.push(m);
+      continue;
     }
-    return merged.filter((m) => {
-      if (m.badge === "discovered") return true;
-      if (!configured.has(modelFamily(m.id))) return false;
-      const served = servedByTag.get(m.tag);
-      return !served || served.has(modelKey(m.id));
-    });
+    if (!configured.has(modelFamily(m.id))) {
+      hidden.push({ id: m.id, tag: m.tag, reason: "no-key" });
+      continue;
+    }
+    const served = servedByTag.get(m.tag);
+    if (served && !served.has(modelKey(m.id))) {
+      hidden.push({ id: m.id, tag: m.tag, reason: "not-listed", provider: labelByTag.get(m.tag) });
+      continue;
+    }
+    shown.push(m);
+  }
+  return { shown, hidden };
+}
+
+/** The seeded models the picker leaves out, so it can say why. */
+export function useHiddenModels(base: readonly ModelOption[]): HiddenModel[] {
+  const { status } = useAuth();
+  const { data } = useQuery({
+    queryKey: ["admin2", "providers", "models"],
+    queryFn: () => adminApi.providers.models(),
+    staleTime: 30_000,
+    retry: false,
+    enabled: status === "authenticated",
+  });
+  const availability = useQuery({
+    queryKey: ["admin2", "providers", "availability"],
+    queryFn: () => adminApi.providers.availability(),
+    staleTime: 30_000,
+    retry: false,
+    enabled: status === "authenticated",
+  });
+  return useMemo(() => {
+    if (!availability.data) return [];
+    return partitionModels(base, data ?? [], availability.data).hidden;
   }, [base, data, availability.data]);
 }
 
