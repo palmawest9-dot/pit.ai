@@ -169,14 +169,17 @@ export function mergeModels(
   base: readonly ModelOption[],
   providers: readonly ProviderModelFeed[]
 ): ModelOption[] {
-  const seen = new Set(base.map((m) => modelKey(m.id)));
+  // One row per model *per provider*: the same id reached through two keys (a
+  // free OpenRouter route and the provider's own key) must not collapse into
+  // one row, or hiding the keyless family would take the keyed one with it.
+  const seen = new Set(base.map((m) => `${m.tag}|${modelKey(m.id)}`));
   const out: ModelOption[] = [...base];
   for (const provider of providers) {
     const tag = TAG_BY_PROVIDER[provider.providerName.toLowerCase()] ?? tagForProvider(provider.providerName);
     for (const id of provider.models) {
       const key = modelKey(id);
-      if (!key || seen.has(key)) continue;
-      seen.add(key);
+      if (!key || seen.has(`${tag}|${key}`)) continue;
+      seen.add(`${tag}|${key}`);
       const { label } = humanizeModelId(id);
       out.push({
         id,

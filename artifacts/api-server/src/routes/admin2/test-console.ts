@@ -5,7 +5,7 @@ import { db, aiProviders, chatbotsConfig } from "@workspace/db";
 import { requireAdmin } from "../../middlewares/require-admin";
 import { decryptKey } from "../../lib/crypto";
 import { logAudit } from "../../lib/audit";
-import { normalizeProviderBaseUrl } from "../../lib/provider-url";
+import { openAiBaseUrlCandidates } from "../../lib/provider-key";
 
 const router = Router();
 
@@ -80,16 +80,27 @@ router.post("/", requireAdmin("editor"), async (req, res) => {
     if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
     messages.push({ role: "user", content: prompt });
 
-    const endpoint = normalizeProviderBaseUrl(provider.providerName, provider.baseUrl).replace(/\/$/, "") + "/chat/completions";
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
-      },
-      body: JSON.stringify({ model, messages, max_tokens: 1024 }),
-      signal: AbortSignal.timeout(30000),
-    });
+    const endpoints = openAiBaseUrlCandidates(provider).map(
+      (base) => `${base.replace(/\/$/, "")}/chat/completions`,
+    );
+    let response: Response | undefined;
+    for (const endpoint of endpoints) {
+      const attempt = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+        },
+        body: JSON.stringify({ model, messages, max_tokens: 1024 }),
+        signal: AbortSignal.timeout(30000),
+      });
+      // A gateway that serves the protocol under /v1 404s the bare path; only
+      // the last candidate's answer is final.
+      if (attempt.status === 404 && endpoint !== endpoints[endpoints.length - 1]) continue;
+      response = attempt;
+      break;
+    }
+    if (!response) throw new Error("No chat endpoint answered");
 
     const latencyMs = Date.now() - startMs;
     const raw: unknown = await response.json();

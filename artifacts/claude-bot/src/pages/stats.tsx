@@ -55,7 +55,7 @@ function StatCard({
           "inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 30px rgba(124,58,237,0.12)",
       }}
     >
-      <p className="text-[11px] uppercase tracking-widest font-semibold text-white/35">
+      <p className="text-[11px] uppercase tracking-widest font-semibold text-[#9aa1ac]">
         {label}
       </p>
       <p className="text-2xl font-bold text-white tracking-tight leading-none">
@@ -238,9 +238,9 @@ export default function StatsPage() {
             {stats && (
               <button
                 onClick={() => downloadCSV(stats)}
-                className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-white/70 hover:text-white transition-all hover:brightness-110"
+                className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-white hover:text-white transition-all hover:brightness-110"
                 style={{
-                  background: "rgba(168,85,247,0.10)",
+                  background: "#1b1229",
                   border: "1px solid rgba(168,85,247,0.25)",
                   boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
                 }}
@@ -253,9 +253,9 @@ export default function StatsPage() {
             <button
               onClick={() => void load()}
               disabled={loading}
-              className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-white/70 hover:text-white transition-all hover:brightness-110 disabled:opacity-40"
+              className="flex items-center gap-2 px-3 py-2 rounded-xl text-xs text-white hover:text-white transition-all hover:brightness-110 disabled:opacity-40"
               style={{
-                background: "rgba(255,255,255,0.04)",
+                background: "#141518",
                 border: "1px solid rgba(255,255,255,0.09)",
                 boxShadow: "inset 0 1px 0 rgba(255,255,255,0.05)",
               }}
@@ -389,7 +389,7 @@ export default function StatsPage() {
                   "inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 30px rgba(124,58,237,0.12)",
               }}
             >
-              <p className="text-xs font-semibold text-white/55 mb-4 uppercase tracking-widest">
+              <p className="text-xs font-semibold text-[#b9bfc9] mb-4 uppercase tracking-widest">
                 Daily messages — {rangeLabel.toLowerCase()}
               </p>
               {stats.totalMessages === 0 ? (
@@ -473,7 +473,7 @@ export default function StatsPage() {
                     "inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 30px rgba(124,58,237,0.12)",
                 }}
               >
-                <p className="text-xs font-semibold text-white/55 mb-4 uppercase tracking-widest">
+                <p className="text-xs font-semibold text-[#b9bfc9] mb-4 uppercase tracking-widest">
                   Messages by model
                 </p>
                 <div className="space-y-2.5">

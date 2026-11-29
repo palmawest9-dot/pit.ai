@@ -491,7 +491,7 @@ function PromptList({
         <h1 className="text-2xl sm:text-3xl font-bold text-white">
           Saved prompts
         </h1>
-        <p className="text-sm text-white/55 max-w-xl">
+        <p className="text-sm text-[#b9bfc9] max-w-xl">
           A small collection of reusable prompts. Click one to open the full
           view and copy it to your clipboard.
         </p>
@@ -511,7 +511,7 @@ function PromptList({
             aria-label="Search prompts"
             className="w-full pl-9 pr-3 py-2 rounded-xl text-sm text-white/90 placeholder-white/30 outline-none transition-colors"
             style={{
-              background: "rgba(255,255,255,0.04)",
+              background: "#141518",
               border: "1px solid rgba(255,255,255,0.08)",
               boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
             }}
@@ -527,7 +527,7 @@ function PromptList({
 
         <div className="relative">
           <Tag
-            className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/40 pointer-events-none"
+            className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#9aa1ac] pointer-events-none"
             aria-hidden="true"
           />
           <select
@@ -538,7 +538,7 @@ function PromptList({
             aria-label="Filter prompts by category"
             className="pl-8 pr-3 py-2 rounded-xl text-sm text-white/90 outline-none transition-colors cursor-pointer"
             style={{
-              background: "rgba(255,255,255,0.04)",
+              background: "#141518",
               border: "1px solid rgba(255,255,255,0.08)",
               boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
             }}
@@ -564,7 +564,7 @@ function PromptList({
 
         <div className="relative">
           <ArrowUpDown
-            className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-white/40 pointer-events-none"
+            className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-[#9aa1ac] pointer-events-none"
             aria-hidden="true"
           />
           <select
@@ -573,7 +573,7 @@ function PromptList({
             aria-label="Sort prompts"
             className="pl-8 pr-3 py-2 rounded-xl text-sm text-white/90 outline-none transition-colors cursor-pointer"
             style={{
-              background: "rgba(255,255,255,0.04)",
+              background: "#141518",
               border: "1px solid rgba(255,255,255,0.08)",
               boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
             }}
@@ -614,7 +614,7 @@ function PromptList({
                   boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06)",
                 }
               : {
-                  background: "rgba(255,255,255,0.04)",
+                  background: "#141518",
                   border: "1px solid rgba(255,255,255,0.08)",
                   color: "rgba(255,255,255,0.75)",
                   boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
@@ -634,7 +634,7 @@ function PromptList({
 
       {prompts.length === 0 ? (
         <p
-          className="text-sm text-white/40 italic py-12 text-center"
+          className="text-sm text-[#9aa1ac] italic py-12 text-center"
           data-testid="text-prompts-empty"
         >
           {favoritesOnly
@@ -720,12 +720,12 @@ function PromptListItem({
         <h3 className="text-base font-semibold text-white leading-tight">
           {prompt.title}
         </h3>
-        <p className="text-xs text-white/55 leading-relaxed line-clamp-3">
+        <p className="text-xs text-[#b9bfc9] leading-relaxed line-clamp-3">
           {prompt.description || (prompt.isUser ? "Saved from chat" : "")}
         </p>
         {prompt.isUser && prompt.usageCount > 0 && (
           <div
-            className="mt-1 flex items-center gap-1.5 text-[11px] text-white/45"
+            className="mt-1 flex items-center gap-1.5 text-[11px] text-[#a6adb8]"
             data-testid={`usage-stats-card-${prompt.id}`}
           >
             <Activity
@@ -764,7 +764,7 @@ function PromptListItem({
         >
           <Star
             className={`w-4 h-4 ${
-              prompt.isFavorite ? "text-amber-300" : "text-white/35"
+              prompt.isFavorite ? "text-amber-300" : "text-[#8f96a1]"
             }`}
             aria-hidden="true"
             fill={prompt.isFavorite ? "currentColor" : "none"}
@@ -807,7 +807,7 @@ function PromptDetail({
       <button
         type="button"
         onClick={onBack}
-        className="self-start inline-flex items-center gap-1.5 text-xs text-white/55 hover:text-white/85 transition-colors"
+        className="self-start inline-flex items-center gap-1.5 text-xs text-[#b9bfc9] hover:text-white/85 transition-colors"
         data-testid="button-prompt-back"
       >
         <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -828,12 +828,12 @@ function PromptDetail({
         <h1 className="text-2xl sm:text-3xl font-bold text-white">
           {prompt.title}
         </h1>
-        <p className="text-sm text-white/55 max-w-2xl leading-relaxed">
+        <p className="text-sm text-[#b9bfc9] max-w-2xl leading-relaxed">
           {prompt.description}
         </p>
         {prompt.isUser && (
           <div
-            className="mt-1 flex items-center gap-1.5 text-xs text-white/55"
+            className="mt-1 flex items-center gap-1.5 text-xs text-[#b9bfc9]"
             data-testid={`usage-stats-detail-${prompt.id}`}
           >
             <Activity
@@ -970,7 +970,7 @@ function PromptDetail({
             Delete
           </button>
         )}
-        <p className="text-[11px] text-white/40">
+        <p className="text-[11px] text-[#9aa1ac]">
           We'll drop this prompt into the chat input — you can edit it before sending.
         </p>
       </div>
@@ -1068,7 +1068,7 @@ function PageShell({ children }: { children: React.ReactNode }) {
       <div className="mx-auto w-full max-w-5xl px-4 sm:px-6 py-6 sm:py-10 flex flex-col gap-6">
         <Link
           href="/"
-          className="self-start text-xs text-white/35 hover:text-white/70 transition-colors"
+          className="self-start text-xs text-[#8f96a1] hover:text-[#b9bfc9] transition-colors"
         >
           ← Pit AI
         </Link>

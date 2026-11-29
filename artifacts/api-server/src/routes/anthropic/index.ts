@@ -16,6 +16,7 @@ import {
   openAiClientFor,
   resolveKeyedProviderForModel,
   wireModelId,
+  withOpenAiBaseUrl,
 } from "../../lib/provider-key.js";
 import { getMemory, buildMemoryPrefix, fireAndForgetMemoryUpdate } from "../../services/memory-service.js";
 import {
@@ -448,12 +449,14 @@ router.post(
 
     // Stream from any OpenAI-compatible provider using its stored base URL and decrypted key
     const streamFromProvider = async (provider: typeof aiProviders.$inferSelect) => {
-      const apiKey = decryptKey(provider.apiKeyEncrypted!);
-      const client = new OpenAI({ baseURL: normalizeProviderBaseUrl(provider.providerName, provider.baseUrl), apiKey });
       const oaiMessages = buildOaiMessages();
-      const stream = await client.chat.completions.create(
-        { model: wireModelId(provider.providerName, activeModel), max_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },
-        { signal: clientClosed.signal },
+      // A gateway origin that serves the protocol under /v1 answers the first
+      // spelling with 404; walk the same candidates discovery uses.
+      const stream = await withOpenAiBaseUrl(provider, (client) =>
+        client.chat.completions.create(
+          { model: wireModelId(provider.providerName, activeModel), max_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },
+          { signal: clientClosed.signal },
+        ),
       );
       for await (const chunk of stream) {
         const content = chunk.choices[0]?.delta?.content;

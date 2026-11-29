@@ -54,6 +54,53 @@ export function wireModelId(providerName: string, model: string): string {
   return id;
 }
 
+/**
+ * Every base URL worth trying for an OpenAI-compatible provider, best first.
+ *
+ * A BYOK row can hold a gateway origin that serves the OpenAI protocol one level
+ * down (`https://api.xpiki.com` -> `/v1/chat/completions`). Discovery already
+ * tries both spellings, so chat must too: otherwise a key that lists its models
+ * fine answers every message with "404 page not found".
+ */
+export function openAiBaseUrlCandidates(provider: KeyedProvider): string[] {
+  const first = openAiCompatibleBaseUrl(provider).replace(/\/+$/, "");
+  const out = [first];
+  const versioned = /\/v\d+[a-z0-9]*$/i.test(first);
+  if (!versioned) out.push(`${first}/v1`);
+  try {
+    const origin = new URL(first).origin;
+    if (!versioned) out.push(`${origin}/v1`);
+  } catch {
+    /* not an absolute URL: the caller surfaces the provider's own error */
+  }
+  return Array.from(new Set(out.filter(Boolean)));
+}
+
+/** A gateway that does not serve a path answers 404 — the only retryable miss. */
+function isPathNotFound(error: unknown): boolean {
+  const status = (error as { status?: number } | null)?.status;
+  if (status === 404) return true;
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return /\b404\b/.test(message) && /not found/i.test(message);
+}
+
+/** Run one OpenAI-compatible call against each candidate base until one answers. */
+export async function withOpenAiBaseUrl<T>(
+  provider: KeyedProvider,
+  call: (client: OpenAI) => Promise<T>
+): Promise<T> {
+  let lastError: unknown;
+  for (const baseURL of openAiBaseUrlCandidates(provider)) {
+    try {
+      return await call(new OpenAI({ apiKey: keyOf(provider), baseURL }));
+    } catch (error) {
+      lastError = error;
+      if (!isPathNotFound(error)) throw error;
+    }
+  }
+  throw lastError;
+}
+
 /** OpenRouter and Gemini rows are both spoken to over the OpenAI protocol. */
 function openAiCompatibleBaseUrl(provider: KeyedProvider): string {
   const baseUrl = normalizeProviderBaseUrl(provider.providerName, provider.baseUrl).trim();
@@ -156,14 +203,16 @@ export async function completeWithProvider(
       .join("\n");
   }
 
-  const response = await openAiClientFor(provider).chat.completions.create({
-    model: wireModelId(provider.providerName, req.model),
-    max_tokens: req.maxTokens,
-    messages: [
-      ...(req.systemPrompt ? [{ role: "system" as const, content: req.systemPrompt }] : []),
-      ...messages,
-    ],
-  });
+  const response = await withOpenAiBaseUrl(provider, (client) =>
+    client.chat.completions.create({
+      model: wireModelId(provider.providerName, req.model),
+      max_tokens: req.maxTokens,
+      messages: [
+        ...(req.systemPrompt ? [{ role: "system" as const, content: req.systemPrompt }] : []),
+        ...messages,
+      ],
+    })
+  );
   return response.choices[0]?.message?.content ?? "";
 }
 

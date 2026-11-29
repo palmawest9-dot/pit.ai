@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Check, KeyRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -67,6 +67,9 @@ export function ModelPicker({
   const freeKey = openRouterTier === "free";
   const hidePaid = hasOpenRouterKey && (freeKey || freeOnly);
   const counts = useMemo(() => communityCounts(models), [models]);
+  // Every configured provider stays one click away: the rail scrolls, and a
+  // section below the fold used to look like the list had ended.
+  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
   const sections = useMemo(() => {
     const tags = Array.from(new Set(models.map((m) => m.tag))).sort(
@@ -165,6 +168,28 @@ export function ModelPicker({
         </p>
       )}
 
+      {models.length > 0 && sections.length > 1 && (
+        <div
+          className="flex flex-wrap gap-1 border-b border-[var(--kg-line)] px-3 py-2"
+          data-testid="model-picker-index"
+          aria-label="Jump to a provider"
+        >
+          {sections.map((section) => (
+            <button
+              key={section.tag}
+              type="button"
+              onClick={() =>
+                sectionRefs.current[section.tag]?.scrollIntoView({ block: "nearest", behavior: "smooth" })
+              }
+              className="kg-focus kg-mono inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-[var(--kg-line)] px-2 text-[10px] uppercase tracking-[0.1em] text-[var(--kg-muted)] transition-colors hover:border-[var(--kg-line-strong)] hover:text-[var(--kg-text)]"
+            >
+              {section.provider.name}
+              <span className="text-[var(--kg-faint)]">{section.items.length}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="overflow-visible">
         {sections.map((section) => {
           const currentInSection = section.items.some(
@@ -173,6 +198,9 @@ export function ModelPicker({
           return (
             <section
               key={section.tag}
+              ref={(el) => {
+                sectionRefs.current[section.tag] = el;
+              }}
               className="border-b border-[var(--kg-line)] last:border-b-0"
             >
               <div className="kg-glass-head sticky top-0 z-10 flex items-center gap-2 px-3 py-1.5 max-md:static max-md:bg-transparent max-md:backdrop-blur-none">

@@ -192,6 +192,10 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
+  const [baseUrlDraft, setBaseUrlDraft] = useState(provider?.baseUrl ?? slot.baseUrl);
+  useEffect(() => {
+    setBaseUrlDraft(provider?.baseUrl ?? slot.baseUrl);
+  }, [provider?.baseUrl, slot.baseUrl]);
   const [reveal, setReveal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testState, setTestState] = useState<TestState>({ status: "idle" });
@@ -219,12 +223,12 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["admin2", "providers"] });
   const save = useMutation({
-    mutationFn: async (apiKey: string) => {
+    mutationFn: async ({ apiKey, baseUrl }: { apiKey: string; baseUrl: string }) => {
       const saved = !provider
         ? await adminApi.providers.create({
             providerName: slot.key,
             label: slot.name,
-            baseUrl: slot.baseUrl,
+            baseUrl: baseUrl || slot.baseUrl,
             defaultModel: slot.defaultModel,
             models: slot.models,
             isActive: true,
@@ -238,6 +242,11 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
             await adminApi.providers.rotate(provider.id, apiKey);
             return provider;
           })();
+      // The endpoint travels with the key: probe, discovery and chat all read
+      // the row's base URL, so a BYOK gateway works the moment it is saved.
+      if (baseUrl && baseUrl !== saved.baseUrl) {
+        await adminApi.providers.update(saved.id, { baseUrl });
+      }
       // The key is saved at this point. Discovery is best effort: any failure
       // keeps the seeded models and shows a note, and never undoes the save.
       try {
@@ -377,8 +386,13 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
       setError("That looks too short for an API key — paste the full value.");
       return;
     }
+    const baseUrl = baseUrlDraft.trim();
+    if (baseUrl && !/^https?:\/\/\S+$/i.test(baseUrl)) {
+      setError("Base URL must start with http:// or https://");
+      return;
+    }
     setError(null);
-    save.mutate(value);
+    save.mutate({ apiKey: value, baseUrl });
   };
 
   const masked = provider?.apiKeyMasked ?? null;
@@ -540,6 +554,30 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                 Save
               </button>
             </div>
+            <div className="pt-1">
+              <label
+                htmlFor={`${inputId}-base`}
+                className="kg-mono mb-1 block text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]"
+              >
+                Base URL · used for test, discovery and chat
+              </label>
+              <input
+                id={`${inputId}-base`}
+                name={`${inputId}-base`}
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                value={baseUrlDraft}
+                onChange={(e) => {
+                  setBaseUrlDraft(e.target.value);
+                  if (error) setError(null);
+                }}
+                placeholder={slot.baseUrl}
+                data-testid={`input-base-url-${slot.key}`}
+                className="kg-field"
+              />
+            </div>
             {error ? (
               <p id={`${inputId}-help`} role="alert" className="text-[11px] text-[var(--kg-danger)]">
                 {error}
@@ -554,8 +592,12 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--kg-line)] pt-2.5">
-          <p className="kg-mono truncate text-[10px] text-[var(--kg-faint)]" title={provider?.baseUrl ?? slot.baseUrl}>
-            {provider?.baseUrl ?? slot.baseUrl}
+          <p
+            className="kg-mono min-w-0 break-all text-[10px] text-[var(--kg-faint)]"
+            title={provider?.baseUrl ?? slot.baseUrl}
+            data-testid={`base-url-${slot.key}`}
+          >
+            Base URL · {provider?.baseUrl ?? slot.baseUrl}
           </p>
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {provider && masked && !confirmRemove && (

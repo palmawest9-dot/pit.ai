@@ -81,7 +81,9 @@ const MODELS = [
     label: "GPT-OSS 120B",
     shortLabel: "GPT-OSS",
     desc: "Open-weights GPT, free via OpenRouter",
-    tag: "GPT",
+    // Served by the OpenRouter key, not the OpenAI one: tagging it GPT both hid
+    // it behind the keyless-OpenRouter filter and masked the OpenAI copy.
+    tag: "Others",
     badge: "free",
   },
   {

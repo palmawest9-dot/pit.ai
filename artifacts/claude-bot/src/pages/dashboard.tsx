@@ -42,7 +42,7 @@ export default function DashboardPage() {
         className="min-h-dvh flex items-center justify-center"
         style={{ background: "hsl(240 15% 5%)" }}
       >
-        <Loader2 className="w-6 h-6 animate-spin text-white/40" />
+        <Loader2 className="w-6 h-6 animate-spin text-[#9aa1ac]" />
       </div>
     );
   }
@@ -55,7 +55,7 @@ export default function DashboardPage() {
       >
         <div className="max-w-sm w-full bg-white/[0.04] border border-white/10 rounded-md p-6 flex flex-col gap-3 text-center">
           <h1 className="text-lg font-semibold text-white">My Dashboard</h1>
-          <p className="text-sm text-white/55">
+          <p className="text-sm text-[#b9bfc9]">
             Sign in to view your conversations and manage your memory.
           </p>
           <Link
@@ -94,7 +94,7 @@ function DashboardAuthed({
             <h1 className="text-xl font-semibold tracking-tight">
               My Dashboard
             </h1>
-            <p className="text-xs text-white/45" data-testid="text-dashboard-user">
+            <p className="text-xs text-[#a6adb8]" data-testid="text-dashboard-user">
               Signed in as <span className="text-white/70">{userEmail}</span>
             </p>
           </div>
@@ -183,7 +183,7 @@ function ConversationsSection({
       data-testid="section-conversations"
     >
       {/* Conversation list */}
-      <aside className="rounded-md border border-white/10 bg-white/[0.03] flex flex-col max-h-[70vh]">
+      <aside className="rounded-md border border-white/10 bg-[#141518] flex flex-col max-h-[70vh]">
         <header className="px-3 py-2.5 flex items-center justify-between border-b border-white/10">
           <div className="flex items-center gap-1.5">
             <MessageSquare className="w-3.5 h-3.5 text-pink-300" />
@@ -195,7 +195,7 @@ function ConversationsSection({
             type="button"
             onClick={loadConversations}
             disabled={loadingConvs}
-            className="p-1 rounded hover:bg-white/5 text-white/45 hover:text-white/85 disabled:opacity-50"
+            className="p-1 rounded hover:bg-white/5 text-[#a6adb8] hover:text-white/85 disabled:opacity-50"
             data-testid="button-refresh-conversations"
             aria-label="Refresh conversations"
           >
@@ -217,7 +217,7 @@ function ConversationsSection({
             </p>
           )}
           {!convError && !loadingConvs && conversations?.length === 0 && (
-            <p className="px-3 py-6 text-xs text-white/40 italic text-center">
+            <p className="px-3 py-6 text-xs text-[#9aa1ac] italic text-center">
               No conversations yet. Start chatting on the home page.
             </p>
           )}
@@ -244,7 +244,7 @@ function ConversationsSection({
                       >
                         {c.title || "(untitled)"}
                       </p>
-                      <p className="text-[11px] text-white/40 mt-0.5 flex items-center gap-1.5">
+                      <p className="text-[11px] text-[#9aa1ac] mt-0.5 flex items-center gap-1.5">
                         <span className="font-mono">{c.model}</span>
                         <span>·</span>
                         <span>
@@ -338,7 +338,7 @@ function MessagesPane({
 
   return (
     <div
-      className="rounded-md border border-white/10 bg-white/[0.03] flex flex-col max-h-[70vh] min-h-[400px]"
+      className="rounded-md border border-white/10 bg-[#141518] flex flex-col max-h-[70vh] min-h-[400px]"
       data-testid="pane-messages"
     >
       <header className="px-3 py-2.5 border-b border-white/10 flex items-center justify-between gap-2">
@@ -347,7 +347,7 @@ function MessagesPane({
             {conversation?.title || "Select a conversation"}
           </h2>
           {conversation && (
-            <p className="text-[11px] text-white/40 font-mono truncate">
+            <p className="text-[11px] text-[#9aa1ac] font-mono truncate">
               #{conversation.id} · {conversation.model}
               {conversation.telegramChatId &&
                 ` · telegram ${conversation.telegramChatId}`}
@@ -359,7 +359,7 @@ function MessagesPane({
             type="button"
             onClick={() => loadMessages(conversation.id)}
             disabled={loading}
-            className="p-1 rounded hover:bg-white/5 text-white/45 hover:text-white/85 disabled:opacity-50"
+            className="p-1 rounded hover:bg-white/5 text-[#a6adb8] hover:text-white/85 disabled:opacity-50"
             data-testid="button-refresh-messages"
             aria-label="Refresh messages"
           >
@@ -374,13 +374,13 @@ function MessagesPane({
 
       <div className="overflow-y-auto flex-1 p-3 flex flex-col gap-3">
         {!conversation && (
-          <p className="text-xs text-white/40 italic text-center py-12">
+          <p className="text-xs text-[#9aa1ac] italic text-center py-12">
             Pick a conversation on the left to view its messages.
           </p>
         )}
         {conversation && loading && messages === null && (
           <div className="flex justify-center py-8">
-            <Loader2 className="w-5 h-5 animate-spin text-white/40" />
+            <Loader2 className="w-5 h-5 animate-spin text-[#9aa1ac]" />
           </div>
         )}
         {conversation && error && (
@@ -389,7 +389,7 @@ function MessagesPane({
           </p>
         )}
         {conversation && messages && messages.length === 0 && !error && (
-          <p className="text-xs text-white/40 italic text-center py-8">
+          <p className="text-xs text-[#9aa1ac] italic text-center py-8">
             No messages in this conversation yet.
           </p>
         )}
@@ -431,7 +431,7 @@ function MessageBubble({ message }: { message: Message }) {
                 ? "text-blue-200"
                 : isAssistant
                   ? "text-pink-200"
-                  : "text-white/55"
+                  : "text-[#b9bfc9]"
             }`}
           >
             {message.role}

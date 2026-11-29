@@ -320,6 +320,7 @@ export async function probeModelList(target: ProbeTarget): Promise<ModelProbe> {
   let status: number | undefined;
   let error: string | undefined;
   let rejected: number | undefined;
+  let lastFailure: number | undefined;
 
   outer: for (const url of urls) {
     for (const headers of authHeaderVariants(target.providerName, apiKey)) {
@@ -335,20 +336,24 @@ export async function probeModelList(target: ProbeTarget): Promise<ModelProbe> {
           if (!answered) error = err instanceof Error ? err.message : "Connection failed";
           break;
         }
-        status = result.status;
         // A 401/403 is the key being refused, not a reachable provider: it must
         // come back as a failure so the screen can show it in red.
         if (!result.ok) {
+          lastFailure = result.status;
           if (!answered) {
-            rejected = result.status;
-            error =
-              result.status === 401 || result.status === 403
-                ? `HTTP ${result.status} — the provider rejected this key`
-                : `HTTP ${result.status} from ${pageUrl}`;
+            if (result.status === 401 || result.status === 403) {
+              rejected = result.status;
+              error = `HTTP ${result.status} — the provider rejected this key`;
+            } else {
+              error = `HTTP ${result.status} from ${pageUrl}`;
+            }
           }
           break;
         }
         answered = true;
+        // Only a page that answered describes the probe: a later 404 on another
+        // spelling (the /models fallback) must not turn a 200 into "HTTP 404".
+        status = result.status;
         const ids = extractModelIds(result.body);
         for (const id of ids) if (!models.includes(id)) models.push(id);
         count += ids.length;
@@ -367,7 +372,7 @@ export async function probeModelList(target: ProbeTarget): Promise<ModelProbe> {
   );
   return {
     reachable: answered,
-    status: rejected ?? status,
+    status: answered ? status : (rejected ?? lastFailure),
     url: best?.url ?? urls[0] ?? "",
     models: kept,
     dropped,
