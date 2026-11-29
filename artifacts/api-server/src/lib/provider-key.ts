@@ -160,11 +160,28 @@ export async function resolveKeyedProviderForModel(model: string): Promise<Keyed
   return findKeyedProvider(modelFamily(wanted));
 }
 
+const KEY_NAME: Record<string, string> = {
+  anthropic: "Anthropic API key",
+  openai: "OpenAI API key",
+  gemini: "Google AI key",
+};
+
 function keyOf(provider: KeyedProvider): string {
   if (!provider.apiKeyEncrypted) {
     throw new Error(`Provider "${provider.label}" has no stored key — add one on the keys screen.`);
   }
-  return decryptKey(provider.apiKeyEncrypted);
+  try {
+    return decryptKey(provider.apiKeyEncrypted);
+  } catch {
+    // A key stored under another APP_ENCRYPTION_KEY (restored database,
+    // rotated secret) is not a working key. Naming the key the owner must
+    // re-save beats leaking "Unsupported state or unable to authenticate
+    // data" into the chat.
+    const keyName = KEY_NAME[provider.providerName] ?? `${provider.label} API key`;
+    throw new Error(
+      `The ${keyName} stored here can't be read with this server's encryption key — re-save it on /keys, then retry.`,
+    );
+  }
 }
 
 export function openAiClientFor(provider: KeyedProvider): OpenAI {

@@ -469,29 +469,51 @@ test("a probe record from before the prefix rule still offers the ids its key li
 });
 
 test("models copied onto a brand row before the filter reach the picker feed clean", async () => {
-  const [row] = await db
-    .insert(aiProviders)
-    .values({
-      providerName: "anthropic",
-      label: "Test polluted Anthropic",
-      baseUrl: "https://api.anthropic.com",
-      defaultModel: "gpt-5.6-sol",
-      models: ["claude-sonnet-4-6", "gpt-5.6-sol", "claude-fable-5", "claude-opus-5"],
-      isActive: true,
-      apiKeyEncrypted: encryptKey(`anth-test-key-${crypto.randomBytes(6).toString("hex")}`),
-    })
-    .returning({ id: aiProviders.id });
-  pollutedIds.push(row.id);
+  // provider_name is unique, and a deployment that has been used already holds
+  // its own anthropic row — with a probe record that would change the offer.
+  // Park that row under a temporary name, give the test a row of its own, and
+  // put everything back afterwards.
+  const [live] = await db
+    .select({ id: aiProviders.id })
+    .from(aiProviders)
+    .where(eq(aiProviders.providerName, "anthropic"));
+  if (live) {
+    await db
+      .update(aiProviders)
+      .set({ providerName: `anthropic-parked-${crypto.randomBytes(3).toString("hex")}` })
+      .where(eq(aiProviders.id, live.id));
+  }
 
-  const res = await fetch(`${BASE}/api/admin2/providers/models`, { headers: { cookie: COOKIE } });
-  assert.equal(res.status, 200);
-  const feed = (await res.json()) as Array<{ providerName: string; models: string[]; defaultModel: string }>;
-  const mine = feed.find((p) => p.providerName === "anthropic" && p.models.includes("claude-sonnet-4-6"));
-  assert.ok(mine, "the polluted row was missing from the feed");
-  assert.deepEqual(mine.models, ["claude-sonnet-4-6", "claude-fable-5", "claude-opus-5"]);
-  // A default model of another brand is not offered either.
-  assert.equal(mine.defaultModel, "claude-sonnet-4-6");
-  await db.delete(aiProviders).where(eq(aiProviders.id, row.id));
+  let rowId: number | null = null;
+  try {
+    const [row] = await db
+      .insert(aiProviders)
+      .values({
+        providerName: "anthropic",
+        label: "Test polluted Anthropic",
+        baseUrl: "https://api.anthropic.com",
+        defaultModel: "gpt-5.6-sol",
+        models: ["claude-sonnet-4-6", "gpt-5.6-sol", "claude-fable-5", "claude-opus-5"],
+        isActive: true,
+        apiKeyEncrypted: encryptKey(`anth-test-key-${crypto.randomBytes(6).toString("hex")}`),
+      })
+      .returning({ id: aiProviders.id });
+    rowId = row.id;
+
+    const res = await fetch(`${BASE}/api/admin2/providers/models`, { headers: { cookie: COOKIE } });
+    assert.equal(res.status, 200);
+    const feed = (await res.json()) as Array<{ providerName: string; models: string[]; defaultModel: string }>;
+    const mine = feed.find((p) => p.providerName === "anthropic" && p.models.includes("claude-sonnet-4-6"));
+    assert.ok(mine, "the polluted row was missing from the feed");
+    assert.deepEqual(mine.models, ["claude-sonnet-4-6", "claude-fable-5", "claude-opus-5"]);
+    // A default model of another brand is not offered either.
+    assert.equal(mine.defaultModel, "claude-sonnet-4-6");
+  } finally {
+    if (rowId !== null) await db.delete(aiProviders).where(eq(aiProviders.id, rowId));
+    if (live) {
+      await db.update(aiProviders).set({ providerName: "anthropic" }).where(eq(aiProviders.id, live.id));
+    }
+  }
 });
 
 test("availability lists only providers that hold a key", async () => {

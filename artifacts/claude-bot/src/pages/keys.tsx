@@ -802,22 +802,28 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
                       return `${saved} saved (${fixed} built-in + ${discovered} discovered) · the key lists ${listed} right now; the rest stay saved but are not offered until the key lists them.`;
                     })()}
                   </p>
-                  {pendingModels.length > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => addAll.mutate(pendingModels)}
-                      disabled={addAll.isPending}
-                      data-testid={`button-add-all-${slot.key}`}
-                      className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
-                    >
-                      {addAll.isPending ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-                      ) : (
-                        <Plus className="h-3.5 w-3.5" aria-hidden />
-                      )}
-                      Add {pendingModels.length} to this key
-                    </button>
-                  ) : (
+                  {/* TEST already saves what the gateway lists, so this control is
+                      always usable: it adds what is still missing, or re-applies the
+                      list the key just reported. */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      addAll.mutate(pendingModels.length > 0 ? pendingModels : testState.models)
+                    }
+                    disabled={addAll.isPending}
+                    data-testid={`button-add-all-${slot.key}`}
+                    className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
+                  >
+                    {addAll.isPending ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                    ) : (
+                      <Plus className="h-3.5 w-3.5" aria-hidden />
+                    )}
+                    {pendingModels.length > 0
+                      ? `Add ${pendingModels.length} to this key`
+                      : `Re-sync ${testState.models.length} to this key`}
+                  </button>
+                  {pendingModels.length === 0 && addAll.isSuccess && (
                     <p
                       className="kg-mono flex items-center gap-1 text-[9.5px] text-[var(--kg-faint)]"
                       data-testid={`all-added-${slot.key}`}
