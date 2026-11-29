@@ -194,10 +194,14 @@ export function ModelPicker({
               </div>
 
               <div role="listbox" aria-label={`${section.provider.name} models`}>
-                {section.isCommunity && freeOnly && section.items.length === 0 && (
-                  <p className="px-3 py-2 text-[11px] leading-relaxed text-[var(--kg-muted)]">
-                    No free models on this key — turn Free only off to see the paid
-                    ones.
+                {section.isCommunity && hidePaid && section.items.length === 0 && (
+                  <p
+                    className="px-3 py-2 text-[11px] leading-relaxed text-[var(--kg-muted)]"
+                    data-testid="openrouter-empty"
+                  >
+                    {freeKey
+                      ? "This key lists no free models, and a free key cannot run the paid ones."
+                      : "No free models on this key — turn Free only off to see the paid ones."}
                   </p>
                 )}
                 {section.items.map((m) => {
