@@ -116,8 +116,15 @@ export const adminApi = {
     get: (id: number) => request<Provider>(`/providers/${id}`),
     create: (body: Partial<Provider> & { apiKey?: string }) =>
       request<Provider>("/providers", { method: "POST", body: JSON.stringify(body) }),
-    update: (id: number, body: Partial<Provider> & { apiKey?: string }) =>
+    update: (id: number, body: Partial<Provider> & { apiKey?: string | null }) =>
       request<Provider>(`/providers/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+    // Clearing a key is a PATCH with a null key and no models: the server writes
+    // a null column, and the models feed then omits the row.
+    clearKey: (id: number) =>
+      request<Provider>(`/providers/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ apiKey: null, models: [] }),
+      }),
     delete: (id: number) => request<void>(`/providers/${id}`, { method: "DELETE" }),
     test: (id: number) =>
       request<{ ok: boolean; status?: number; error?: string; models?: string[]; modelCount?: number }>(

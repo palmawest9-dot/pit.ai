@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   ShieldAlert,
+  Trash2,
   Zap,
 } from "lucide-react";
 import { adminApi, type Provider } from "@/lib/admin-api";
@@ -123,7 +124,7 @@ type TestState =
   | { status: "fail"; message: string };
 
 function StatusChip({ provider }: { provider?: Provider }) {
-  if (!provider) {
+  if (!provider?.apiKeyMasked) {
     return (
       <span className="kg-mono inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--kg-line)] px-2 py-1 text-[9.5px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
         <span className="h-1 w-1 rounded-full bg-[var(--kg-faint)]" aria-hidden />
@@ -154,10 +155,12 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
   const [reveal, setReveal] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [testState, setTestState] = useState<TestState>({ status: "idle" });
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [autoState, setAutoState] = useState<
     | { status: "idle" }
     | { status: "added"; count: number; added: number }
     | { status: "kept"; detail: string }
+    | { status: "removed" }
   >({ status: "idle" });
 
   const inputId = `key-${slot.key}`;
@@ -229,6 +232,28 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
       }),
   });
 
+  // Removing a key is a PATCH with apiKey null and models []: the row keeps its
+  // place, the key column goes null and the picker stops listing its models.
+  const removeKey = useMutation({
+    mutationFn: () => adminApi.providers.clearKey(provider!.id),
+    onSuccess: async () => {
+      setConfirmRemove(false);
+      setEditing(false);
+      setDraft("");
+      setReveal(false);
+      setTestState({ status: "idle" });
+      setAutoState({ status: "removed" });
+      await refresh();
+    },
+    onError: (e) => {
+      setConfirmRemove(false);
+      setTestState({
+        status: "fail",
+        message: e instanceof Error ? e.message : "Could not remove the key",
+      });
+    },
+  });
+
   const runTest = useMutation({
     mutationFn: () => adminApi.providers.test(provider!.id),
     onMutate: () => setTestState({ status: "testing" }),
@@ -298,9 +323,9 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
   return (
     <section
       aria-labelledby={`${inputId}-title`}
-      className="rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)]"
+      className="min-w-0 rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)]"
     >
-      <div className="flex items-start justify-between gap-3 border-b border-[var(--kg-line)] px-4 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[var(--kg-line)] px-4 py-3">
         <div className="flex min-w-0 items-start gap-3">
           <span
             className={cn(
@@ -356,9 +381,13 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
               )}
               aria-hidden
             />
-            {autoState.status === "added"
-              ? `${autoState.count} model${autoState.count === 1 ? "" : "s"} on this key · ${autoState.added} added to the picker`
-              : `Key saved · ${autoState.detail}. Seeded models kept.`}
+            <span className="min-w-0 break-words">
+              {autoState.status === "removed"
+                ? "Key removed · this provider is out of the picker until a key is added again"
+                : autoState.status === "added"
+                ? `${autoState.count} model${autoState.count === 1 ? "" : "s"} on this key · ${autoState.added} added to the picker`
+                : `Key saved · ${autoState.detail}. Seeded models kept.`}
+            </span>
           </p>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -456,7 +485,52 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
           <p className="kg-mono truncate text-[10px] text-[var(--kg-faint)]" title={provider?.baseUrl ?? slot.baseUrl}>
             {provider?.baseUrl ?? slot.baseUrl}
           </p>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {provider && masked && !confirmRemove && (
+              <button
+                type="button"
+                onClick={() => setConfirmRemove(true)}
+                data-testid={`button-remove-key-${slot.key}`}
+                aria-label={`Remove the stored ${slot.name} key`}
+                className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em] text-[var(--kg-danger)]"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                Remove key
+              </button>
+            )}
+            {provider && masked && confirmRemove && (
+              <div
+                role="group"
+                aria-label={`Confirm removing the ${slot.name} key`}
+                className="flex flex-wrap items-center gap-1.5"
+              >
+                <span className="kg-mono text-[10px] uppercase tracking-[0.12em] text-[var(--kg-warn)]">
+                  Remove key?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => removeKey.mutate()}
+                  disabled={removeKey.isPending}
+                  data-testid={`button-confirm-remove-${slot.key}`}
+                  className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em] text-[var(--kg-danger)]"
+                >
+                  {removeKey.isPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                  )}
+                  Remove
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmRemove(false)}
+                  data-testid={`button-cancel-remove-${slot.key}`}
+                  className="kg-btn kg-btn-ghost kg-focus min-h-[36px] px-2.5 text-[10.5px] uppercase tracking-[0.1em]"
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
             {provider && (
               <button
                 type="button"
@@ -497,18 +571,18 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
             <p
               role="status"
               className={cn(
-                "kg-mono flex items-center gap-1.5 text-[10.5px]",
+                "kg-mono flex items-start gap-1.5 text-[10.5px]",
                 testState.status === "ok" ? "text-[var(--kg-accent)]" : "text-[var(--kg-danger)]"
               )}
             >
               <span
                 className={cn(
-                  "h-1 w-1 rounded-full",
+                  "mt-1 h-1 w-1 shrink-0 rounded-full",
                   testState.status === "ok" ? "bg-[var(--kg-accent)]" : "bg-[var(--kg-danger)]"
                 )}
                 aria-hidden
               />
-              {testState.message}
+              <span className="min-w-0 break-words">{testState.message}</span>
             </p>
 
             {testState.status === "ok" && testState.models.length > 0 && (
@@ -633,7 +707,7 @@ export default function KeysPage() {
 
   const configuredCount = useMemo(() => {
     if (!providers.data) return 0;
-    return SLOTS.filter((slot) => Boolean(findBySlot(providers.data, slot))).length;
+    return SLOTS.filter((slot) => Boolean(findBySlot(providers.data, slot)?.apiKeyMasked)).length;
   }, [providers.data]);
 
   return (

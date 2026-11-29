@@ -21,7 +21,12 @@ const CreateProviderSchema = z.object({
   notes: z.string().max(2000).default(""),
 });
 
-const UpdateProviderSchema = CreateProviderSchema.partial();
+// A PATCH may clear a stored key: `apiKey: null` (or an empty string) means
+// "remove the key", which the handler writes as a null column. Create still
+// needs a real value, so its schema keeps min(1).
+const UpdateProviderSchema = CreateProviderSchema.partial().extend({
+  apiKey: z.string().nullable().optional(),
+});
 
 function safeProvider(row: typeof aiProviders.$inferSelect, includeDecrypted = false) {
   const { apiKeyEncrypted, ...rest } = row;
@@ -109,8 +114,9 @@ router.patch("/:id", requireAdmin("editor"), async (req, res) => {
   if (!parsed.success) { res.status(400).json({ error: parsed.error.message }); return; }
   const { apiKey, ...rest } = parsed.data;
   const updates: Partial<typeof aiProviders.$inferInsert> = { ...rest, updatedAt: new Date() };
+  const keyCleared = apiKey !== undefined && !apiKey?.trim();
   if (apiKey !== undefined) {
-    updates.apiKeyEncrypted = apiKey ? encryptKey(apiKey) : null;
+    updates.apiKeyEncrypted = keyCleared ? null : encryptKey(apiKey!.trim());
   }
   const [row] = await db
     .update(aiProviders)
@@ -123,7 +129,7 @@ router.patch("/:id", requireAdmin("editor"), async (req, res) => {
     action: "update",
     entityType: "ai_provider",
     entityId: row.id,
-    metadata: { fields: Object.keys(rest) },
+    metadata: { fields: Object.keys(rest), ...(keyCleared ? { keyCleared: true } : {}) },
     req,
   });
   res.json(safeProvider(row));
