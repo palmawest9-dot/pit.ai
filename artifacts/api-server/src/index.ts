@@ -7,7 +7,7 @@ import { assertEncryptionKeyConfigured } from "./lib/crypto";
 import { seedAdminIfNeeded } from "./lib/seed-admin";
 import { db } from "@workspace/db";
 import { chatbotsConfig } from "@workspace/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 const rawPort = process.env["PORT"];
 
@@ -26,6 +26,21 @@ if (Number.isNaN(port) || port <= 0) {
 // Run startup checks and seeding (non-blocking)
 assertEncryptionKeyConfigured();
 void seedAdminIfNeeded();
+
+// Columns added after the table shipped: the Render deploy runs no migration
+// step, so add them here (idempotent) before any request can need them.
+void db
+  .execute(
+    sql`ALTER TABLE usage_logs ADD COLUMN IF NOT EXISTS model text, ADD COLUMN IF NOT EXISTS latency_ms integer`
+  )
+  .then(() => {
+    logger.info("[startup] usage_logs has model and latency_ms columns");
+  })
+  .catch((err) => {
+    logger.warn(
+      `[startup] could not add usage_logs columns: ${err instanceof Error ? err.message : err}`
+    );
+  });
 
 // Backfill: upgrade any existing chatbot rows still carrying the old 2048 default
 // so they immediately benefit from the higher token limit.

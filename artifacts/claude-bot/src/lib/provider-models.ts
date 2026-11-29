@@ -319,11 +319,10 @@ export function useAvailableModels(base: readonly ModelOption[]): ModelOption[] 
         p.toLowerCase()
       )
     );
-    // A key's own model list is authoritative for its family. A gateway key can
-    // answer HTTP 200 and list nothing this provider ships (xpiki under an
-    // OpenAI row); offering the seed anyway fails at send time, so keep only
-    // what the key can actually route.
-    const servedByTag = new Map<string, Set<string>>();
+    // A key that answers 200 and lists ids this provider does not ship (xpiki
+    // under an OpenAI row) cannot route the family at all, so its seeds go. A
+    // partial list is not evidence of that: gateways list 2 of 6 Claude ids and
+    // still route the rest, so the models the person had stay offered.
     const probedTags = new Set<string>();
     const deadTags = new Set<string>();
     const usableTags = new Set<string>();
@@ -334,19 +333,14 @@ export function useAvailableModels(base: readonly ModelOption[]): ModelOption[] 
         TAG_BY_PROVIDER[provider.providerName.trim().toLowerCase()] ??
         tagForProvider(provider.providerName);
       probedTags.add(tag);
-      const served = servedByTag.get(tag) ?? new Set<string>();
-      for (const id of provider.models) served.add(modelKey(id));
-      servedByTag.set(tag, served);
       if (probe.usable > 0) usableTags.add(tag);
     }
     for (const tag of probedTags) if (!usableTags.has(tag)) deadTags.add(tag);
     return merged.filter((m) => {
       if (m.badge === "discovered") return true;
       if (!configured.has(modelFamily(m.id))) return false;
-      if (!probedTags.has(m.tag)) return true;
       if (deadTags.has(m.tag)) return false;
-      const served = servedByTag.get(m.tag);
-      return !served || served.has(modelKey(m.id));
+      return true;
     });
   }, [base, data, availability.data]);
 }

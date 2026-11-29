@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { z } from "zod/v4";
-import { eq, asc, like } from "drizzle-orm";
-import { db, aiProviders, appSettings } from "@workspace/db";
+import { eq, asc } from "drizzle-orm";
+import { db, aiProviders } from "@workspace/db";
 import { requireAdmin } from "../../middlewares/require-admin";
 import { logAudit } from "../../lib/audit";
 import { encryptKey, decryptKey, maskKey } from "../../lib/crypto";
 import { normalizeProviderBaseUrl } from "../../lib/provider-url";
 import { filterModelsForProvider } from "../../lib/model-catalogue";
+import { PROBE_SETTING_PREFIX, servedModelsForRow, storedProbes, unlistedModelsForRow } from "../../lib/model-availability";
 import { setJsonSetting } from "../../lib/bot-settings";
 
 const router = Router();
@@ -47,9 +48,21 @@ function safeProvider(row: typeof aiProviders.$inferSelect, includeDecrypted = f
 // GET /api/admin2/providers
 router.get("/", requireAdmin("viewer"), async (_req, res) => {
   const rows = await db.select().from(aiProviders).orderBy(asc(aiProviders.createdAt));
+  const probes = await storedProbes();
   res.json(
     await Promise.all(
-      rows.map(async (r) => ({ ...safeProvider(r), tier: await providerTier(r) }))
+      rows.map(async (r) => {
+        const probe = probes.get(r.id) ?? null;
+        // `models` is everything saved for this key; `servedModels` is what the
+        // key lists right now. The card and the chat picker both read the
+        // served list, so their counts cannot disagree.
+        return {
+          ...safeProvider(r),
+          servedModels: servedModelsForRow(r, probe),
+          unlistedModels: unlistedModelsForRow(r, probe),
+          tier: await providerTier(r),
+        };
+      })
     )
   );
 });
@@ -70,15 +83,19 @@ router.get("/models", requireAdmin("viewer"), async (_req, res) => {
       .map(async (r) => {
         // Filtered on read as well as on write, so a row that was filled before
         // the catalogue filter existed stops offering other providers' models.
-        const models = filterModelsForProvider(r.providerName, r.models);
+        // Only ids the key's own endpoint listed are offered: a saved model the
+        // key no longer lists would fail at send time.
+        const probe = probes.get(r.id) ?? null;
+        const models = servedModelsForRow(r, probe);
         return {
           id: r.id,
           providerName: r.providerName,
           label: r.label,
           models,
+          unlistedModels: unlistedModelsForRow(r, probe),
           defaultModel: models.includes(r.defaultModel) ? r.defaultModel : models[0] ?? "",
           tier: await providerTier(r),
-          probe: probes.get(r.id) ?? null,
+          probe,
         };
       })
   );
@@ -293,9 +310,7 @@ interface ModelProbe {
   error?: string;
 }
 
-const PROBE_SETTING_PREFIX = "provider-probe:";
-
-/** Remember what a key's own endpoint listed, so the picker can explain a gap. */
+/** Remember what a key's own endpoint listed, so every view agrees on it. */
 export async function rememberProbe(rowId: number, probe: ModelProbe): Promise<void> {
   await setJsonSetting(`${PROBE_SETTING_PREFIX}${rowId}`, {
     at: new Date().toISOString(),
@@ -304,25 +319,9 @@ export async function rememberProbe(rowId: number, probe: ModelProbe): Promise<v
     ignored: probe.ignored,
     ok: probe.reachable,
     status: probe.status,
+    // The ids themselves: the card and the picker offer exactly this list.
+    models: probe.models,
   });
-}
-
-async function storedProbes(): Promise<Map<number, unknown>> {
-  const rows = await db
-    .select()
-    .from(appSettings)
-    .where(like(appSettings.settingKey, `${PROBE_SETTING_PREFIX}%`));
-  const map = new Map<number, unknown>();
-  for (const row of rows) {
-    const id = Number(row.settingKey.slice(PROBE_SETTING_PREFIX.length));
-    if (!Number.isFinite(id)) continue;
-    try {
-      map.set(id, JSON.parse(row.settingValueJson));
-    } catch {
-      // A corrupt probe record just means no note on the card.
-    }
-  }
-  return map;
 }
 
 const PROBE_BUDGET_MS = 15_000;
@@ -560,29 +559,18 @@ router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
   await rememberProbe(row.id, probe);
   const found = probe.models;
   // A gateway key answers one combined list. Keep only what this provider really
-  // ships and drop ids an earlier discovery copied in (a GPT id under Anthropic).
+  // ships. Nothing saved is deleted: a key that stops listing a model (or a key
+  // that is replaced) must not silently lose models the user added, and the
+  // probe decides what is *offered* while the row keeps what is *saved*.
   if (found.length === 0) {
-    // The key answered and listed ids, but none this provider ships: it cannot
-    // route this family at all. Clear the saved list so the card and the picker
-    // agree on zero instead of offering a model that fails at send time.
-    const servedNothing = probe.reachable && probe.listed > 0;
-    let saved = row.models;
-    if (servedNothing && (row.models.length > 0 || row.defaultModel !== "")) {
-      const [updated] = await db
-        .update(aiProviders)
-        .set({ models: [], defaultModel: "", updatedAt: new Date() })
-        .where(eq(aiProviders.id, id))
-        .returning();
-      saved = updated?.models ?? [];
-    }
     await logAudit({
       adminUserId: req.adminUserId ?? null,
       action: "discover_models",
       entityType: "ai_provider",
       entityId: row.id,
       metadata: probe.reachable
-        ? { ok: false, status: probe.status, modelCount: 0, listed: probe.listed, kept: saved.length }
-        : { ok: false, error: probe.error, kept: saved.length },
+        ? { ok: false, status: probe.status, modelCount: 0, listed: probe.listed, kept: row.models.length }
+        : { ok: false, error: probe.error, kept: row.models.length },
       req,
     });
     res.json({
@@ -596,23 +584,29 @@ router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
       listed: probe.listed,
       ignored: probe.ignored,
       added: [],
-      saved,
+      saved: row.models,
+      unlisted: filterModelsForProvider(row.providerName, row.models),
     });
     return;
   }
 
-  // The key's own list is authoritative: a model it does not list is not offered.
-  const keptLower = new Set(found.map((m) => m.toLowerCase()));
-  const merged = found.filter((m, i) => found.indexOf(m) === i);
-  const added = merged.filter((m) => !row.models.some((s) => s.toLowerCase() === m.toLowerCase()));
-  const dropped = row.models.filter((m) => !keptLower.has(m.toLowerCase())).length;
+  // The key's own list decides what is offered; the row keeps the union so a
+  // later key that lists the model again brings it back without re-adding it.
+  const foundLower = new Set(found.map((m) => m.toLowerCase()));
+  const added = found.filter((m) => !row.models.some((s) => s.toLowerCase() === m.toLowerCase()));
+  const merged = [
+    ...row.models,
+    ...found.filter((m) => !row.models.some((s) => s.toLowerCase() === m.toLowerCase())),
+  ];
+  const dropped = row.models.filter((m) => !foundLower.has(m.toLowerCase())).length;
+  const servedNow = merged.filter((m) => foundLower.has(m.toLowerCase()));
   const defaultModel =
-    row.defaultModel && merged.some((m) => m.toLowerCase() === row.defaultModel.toLowerCase())
-      ? merged.find((m) => m.toLowerCase() === row.defaultModel.toLowerCase()) ?? merged[0]
-      : merged[0] ?? "";
+    row.defaultModel && servedNow.some((m) => m.toLowerCase() === row.defaultModel.toLowerCase())
+      ? servedNow.find((m) => m.toLowerCase() === row.defaultModel.toLowerCase()) ?? servedNow[0]
+      : servedNow[0] ?? row.defaultModel;
 
   let saved = row.models;
-  if (added.length > 0 || dropped > 0 || defaultModel !== row.defaultModel) {
+  if (added.length > 0 || defaultModel !== row.defaultModel) {
     const [updated] = await db
       .update(aiProviders)
       .set({ models: merged, defaultModel, updatedAt: new Date() })
@@ -638,13 +632,16 @@ router.post("/:id/discover", requireAdmin("editor"), async (req, res) => {
   res.json({
     ok: true,
     status: probe.status,
-    models: found,
-    modelCount: found.length,
+    // `models` is what the key lists and therefore what the picker offers;
+    // `saved` keeps the union so an unlisted model is named, not lost.
+    models: servedNow,
+    modelCount: servedNow.length,
     listed: probe.listed,
     ignored: probe.ignored,
     dropped,
     added,
     saved,
+    unlisted: saved.filter((m) => !servedNow.some((s) => s.toLowerCase() === m.toLowerCase())),
   });
 });
 

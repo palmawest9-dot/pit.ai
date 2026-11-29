@@ -35,6 +35,8 @@ interface DashboardSummary {
   successRate: number;
   errorRate: number;
   avgLatencyMs: number;
+  /** Rows that actually measured a latency. 0 means "not measured", not "0ms". */
+  latencySamples: number;
   rateLimitHits: number;
 }
 
@@ -50,7 +52,11 @@ function computeSummary(logs: UsageLog[]): DashboardSummary {
   const failed    = logs.filter(l => l.status === "error" || l.status === "failed").length;
   const inputTok  = logs.reduce((s, l) => s + (l.promptTokens     ?? 0), 0);
   const outputTok = logs.reduce((s, l) => s + (l.completionTokens ?? 0), 0);
-  const latency   = logs.reduce((s, l) => s + (l.latencyMs        ?? 0), 0);
+  // Rows logged before latency was recorded are null; counting them as 0ms
+  // pulled the average to "0ms". Average the rows that measured it, and say
+  // when nothing measured it at all.
+  const measured  = logs.filter(l => typeof l.latencyMs === "number" && l.latencyMs > 0);
+  const latency   = measured.reduce((s, l) => s + (l.latencyMs ?? 0), 0);
   const cost      = (inputTok / 1_000_000) * 3.0 + (outputTok / 1_000_000) * 15.0;
   return {
     totalRequests:        total,
@@ -60,7 +66,8 @@ function computeSummary(logs: UsageLog[]): DashboardSummary {
     estimatedCost:        parseFloat(cost.toFixed(4)),
     successRate:          total > 0 ? Math.round((success / total) * 100) : 0,
     errorRate:            total > 0 ? Math.round((failed  / total) * 100) : 0,
-    avgLatencyMs:         total > 0 ? Math.round(latency / total) : 0,
+    avgLatencyMs:         measured.length > 0 ? Math.round(latency / measured.length) : 0,
+    latencySamples:       measured.length,
     rateLimitHits:        logs.filter(l => l.status === "rate_limited").length,
   };
 }
@@ -83,11 +90,16 @@ function computeHourly(logs: UsageLog[]): HourlyPoint[] {
 }
 
 function computeModelUsage(logs: UsageLog[], chatbots: Chatbot[]): ModelPoint[] {
-  const modelMap: Record<number, string> = {};
-  chatbots.forEach(c => { if (c.id != null) modelMap[c.id] = c.model || "unknown"; });
+  const chatbotModel: Record<number, string> = {};
+  chatbots.forEach(c => { if (c.id != null) chatbotModel[c.id] = c.model || "unknown"; });
   const counts: Record<string, number> = {};
   logs.forEach(l => {
-    const model = (l.chatbotId != null ? modelMap[l.chatbotId] : null) ?? "unknown";
+    // The model the row recorded answered it. Only rows logged before that
+    // column existed fall back to the chatbot's configured model.
+    const model =
+      l.model?.trim() ||
+      (l.chatbotId != null ? chatbotModel[l.chatbotId] : null) ||
+      "unknown (logged before model ids were recorded)";
     counts[model] = (counts[model] ?? 0) + 1;
   });
   const total = logs.length || 1;
@@ -128,21 +140,39 @@ function computeSparklines(logs: UsageLog[]): Record<string, number[]> {
 
 function computeEfficiency(logs: UsageLog[], chatbots: Chatbot[]) {
   const total = logs.length;
-  if (total === 0 || chatbots.length === 0) return null;
+  if (total === 0) return null;
   const avgIn  = Math.round(logs.reduce((s, l) => s + (l.promptTokens     ?? 0), 0) / total);
   const avgOut = Math.round(logs.reduce((s, l) => s + (l.completionTokens ?? 0), 0) / total);
   const ratio  = avgIn > 0 ? parseFloat((avgOut / avgIn).toFixed(2)) : 0;
 
-  const usageMap: Record<number, number> = {};
-  logs.forEach(l => { if (l.chatbotId != null) usageMap[l.chatbotId] = (usageMap[l.chatbotId] ?? 0) + (l.completionTokens ?? 0); });
-  const sorted = Object.entries(usageMap).sort(([, a], [, b]) => b - a);
-  const bestId   = sorted.at(-1)?.[0];
-  const worstId  = sorted.at(0)?.[0];
-  const best  = chatbots.find(c => c.id === Number(bestId))?.name  ?? "—";
-  const worst = chatbots.find(c => c.id === Number(worstId))?.name ?? "—";
-  const systemPromptAvg = Math.round(chatbots.reduce((s, c) => s + (c.systemPrompt?.length ?? 0) / 4, 0) / chatbots.length);
+  // "Best" is the chatbot with the highest success rate; "most tokens" is the
+  // one that spent the most output. Both need rows that were routed through a
+  // chatbot — a plain chat is not, and six 0 bars say nothing.
+  type BotStat = { name: string; requests: number; ok: number; out: number };
+  const stats = new Map<number, BotStat>();
+  const nameOf = (id: number) => chatbots.find(c => c.id === id)?.name ?? `chatbot #${id}`;
+  logs.forEach(l => {
+    if (l.chatbotId == null) return;
+    const s = stats.get(l.chatbotId) ?? { name: nameOf(l.chatbotId), requests: 0, ok: 0, out: 0 };
+    s.requests += 1;
+    if (l.status === "ok" || l.status === "success") s.ok += 1;
+    s.out += l.completionTokens ?? 0;
+    stats.set(l.chatbotId, s);
+  });
+  const rated = [...stats.values()].map(s => ({ ...s, rate: s.ok / s.requests }));
+  const bestStat  = rated.length > 0 ? [...rated].sort((a, b) => b.rate - a.rate || b.requests - a.requests)[0] : null;
+  const tokenStat = rated.length > 0 ? [...rated].sort((a, b) => b.out - a.out)[0] : null;
+  const systemPromptAvg = chatbots.length > 0
+    ? Math.round(chatbots.reduce((s, c) => s + (c.systemPrompt?.length ?? 0) / 4, 0) / chatbots.length)
+    : 0;
 
-  return { avgIn, avgOut, ratio, best, worst, systemPromptTokens: systemPromptAvg };
+  return {
+    avgIn, avgOut, ratio,
+    best:  bestStat  ? `${bestStat.name} (${Math.round(bestStat.rate * 100)}%)` : "—",
+    worst: tokenStat ? `${tokenStat.name} (${tokenStat.out.toLocaleString()} tok)` : "—",
+    systemPromptTokens: systemPromptAvg,
+    chatbotRequests: rated.reduce((s, b) => s + b.requests, 0),
+  };
 }
 
 
@@ -396,6 +426,9 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
   };
 
   const activeProviders = providers.filter(p => p.isActive).length;
+  // "Active" is an admin toggle; a row with no key cannot answer anything. Say
+  // configured, so 4/4 with two keyless rows stops reading as healthy.
+  const configuredProviders = providers.filter(p => p.isActive && p.apiKeyMasked).length;
   const activeChatbots  = chatbots.filter(c => c.isActive).length;
 
   const chatbotUsageMap = useMemo(() => {
@@ -549,9 +582,9 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
 
         {/* ── KPI row 2 ────────────────────────────────────────────── */}
         <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
-          <OpsCard loading={loading} icon={Cpu}           label="Active Providers" value={`${activeProviders} / ${providers.length}`} status={activeProviders > 0 ? "healthy" : providers.length > 0 ? "critical" : "neutral"} />
+          <OpsCard loading={loading} icon={Cpu}           label="Configured Providers" value={`${configuredProviders} / ${providers.length}`} status={configuredProviders > 0 ? "healthy" : providers.length > 0 ? "critical" : "neutral"} />
           <OpsCard loading={loading} icon={Bot}           label="Active Chatbots"  value={`${activeChatbots} / ${chatbots.length}`}   status={activeChatbots  > 0 ? "healthy" : chatbots.length  > 0 ? "warning"  : "neutral"} />
-          <OpsCard loading={loading} icon={Clock}         label="Avg Latency"      value={summary.avgLatencyMs > 0 ? `${summary.avgLatencyMs}ms` : "0ms"} status={summary.avgLatencyMs === 0 ? "neutral" : summary.avgLatencyMs < 1500 ? "healthy" : summary.avgLatencyMs < 3000 ? "warning" : "critical"} />
+          <OpsCard loading={loading} icon={Clock}         label="Avg Latency"      value={summary.latencySamples > 0 ? `${summary.avgLatencyMs}ms` : "—"} status={summary.latencySamples === 0 ? "neutral" : summary.avgLatencyMs < 1500 ? "healthy" : summary.avgLatencyMs < 3000 ? "warning" : "critical"} />
           <OpsCard loading={loading} icon={AlertTriangle} label="Error Rate"       value={summary.errorRate + "%"} status={!hasRealData ? "neutral" : summary.errorRate < 5 ? "healthy" : summary.errorRate < 15 ? "warning" : "critical"} />
           <OpsCard loading={loading} icon={Zap}           label="Rate Limit Hits"  value={String(summary.rateLimitHits)} status={!hasRealData ? "neutral" : summary.rateLimitHits === 0 ? "healthy" : summary.rateLimitHits < 5 ? "warning" : "critical"} />
           <OpsCard loading={loading} icon={CheckCircle}   label="Requests OK"      value={summary.successRate + "%"} status={!hasRealData ? "neutral" : summary.successRate >= 95 ? "healthy" : summary.successRate >= 80 ? "warning" : "critical"} />
@@ -590,8 +623,14 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
                       {efficiency.best !== "—" && <>Best-performing chatbot: <strong className="text-emerald-400">{efficiency.best}</strong>.</>}
                     </p>
                     <div className="flex items-center justify-between text-xs text-white/30 border-t border-violet-500/20 pt-2">
-                      <span>Most tokens: <span className="text-red-400">{efficiency.worst}</span></span>
-                      <span>Lowest: <span className="text-emerald-400">{efficiency.best}</span></span>
+                      {efficiency.chatbotRequests > 0 ? (
+                        <>
+                          <span>Most tokens: <span className="text-red-400">{efficiency.worst}</span></span>
+                          <span>Most reliable: <span className="text-emerald-400">{efficiency.best}</span></span>
+                        </>
+                      ) : (
+                        <span>No request was routed through a chatbot yet — chat usage is counted above but not per chatbot.</span>
+                      )}
                     </div>
                   </>
                 ) : (
@@ -678,14 +717,20 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
             <div className="p-4">
               {chatbots.length === 0 && !loading ? (
                 <EmptyState icon={Bot} title="No chatbots yet" sub="Create your first chatbot to start tracking usage." cta="Create Chatbot" onCta={() => { window.location.href = "/admin2/chatbots/new"; }} />
+              ) : loading ? (
+                <div className="space-y-3 py-2">
+                  {Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-5 rounded" />)}
+                </div>
+              ) : chatbotRanking.every(r => r.value === 0) ? (
+                <p className="text-xs text-white/40 leading-relaxed py-2">
+                  No request was routed through a chatbot in {timeLabel}. Chat messages count in the totals above;
+                  this ranking fills in as soon as a chatbot answers.
+                </p>
               ) : (
                 <div className="space-y-3 py-2">
-                  {loading
-                    ? Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-5 rounded" />)
-                    : (chatbotRanking.length > 0 ? chatbotRanking : chatbots.slice(0, 6).map(c => ({ name: c.name, value: 0 }))).map(item => (
-                        <ChatbotBar key={item.name} name={item.name} value={item.value} max={Math.max(chatbotRanking[0]?.value ?? 0, 1)} />
-                      ))
-                  }
+                  {chatbotRanking.map(item => (
+                    <ChatbotBar key={item.name} name={item.name} value={item.value} max={Math.max(chatbotRanking[0]?.value ?? 0, 1)} />
+                  ))}
                 </div>
               )}
             </div>
@@ -857,8 +902,14 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
                 const ts = testStatus[p.id];
                 return (
                 <div key={p.id} className="flex items-center gap-4 px-4 py-3 hover:bg-white/[0.02] transition-colors">
-                  {/* status dot */}
-                  <div className={cn("w-2 h-2 rounded-full shrink-0 mt-0.5", p.isActive ? "bg-emerald-400" : "bg-white/20")} />
+                  {/* status dot: on means able to answer, so a keyless row is amber */}
+                  <div
+                    className={cn(
+                      "w-2 h-2 rounded-full shrink-0 mt-0.5",
+                      !p.isActive ? "bg-white/20" : p.apiKeyMasked ? "bg-emerald-400" : "bg-amber-400"
+                    )}
+                    title={!p.isActive ? "disabled" : p.apiKeyMasked ? "configured" : "no key"}
+                  />
 
                   {/* info */}
                   <div className="flex-1 min-w-0">
@@ -867,6 +918,9 @@ export default function AdminDashboard({ me }: { me: AdminMe }) {
                       <span className="text-[10px] text-white/30 font-mono">{p.providerName}</span>
                       {p.defaultModel && <span className="text-[10px] text-violet-400/70 bg-violet-500/10 px-1.5 py-0.5 rounded">{p.defaultModel}</span>}
                       {!p.isActive && <span className="text-[10px] text-white/30 bg-white/[0.05] px-1.5 py-0.5 rounded">disabled</span>}
+                      {p.isActive && !p.apiKeyMasked && (
+                        <span className="text-[10px] text-amber-300/80 bg-amber-500/10 px-1.5 py-0.5 rounded">enabled · no key</span>
+                      )}
                       {/* inline test status badge */}
                       {ts && (
                         ts.loading ? (

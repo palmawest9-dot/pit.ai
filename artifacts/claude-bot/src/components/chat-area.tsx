@@ -683,6 +683,15 @@ function WelcomeScreen({
   const selectedModel =
     availableModels.find((m) => m.id === welcomeModel) ?? availableModels[0] ?? DEFAULT_MODEL;
 
+  // The model picked last may no longer be offered (its key was removed, or the
+  // key cannot route it). A new chat starts on the first model that can answer
+  // instead of opening on "NO KEY".
+  useEffect(() => {
+    if (availableModels.length === 0) return;
+    if (availableModels.some((m) => m.id === welcomeModel)) return;
+    setWelcomeModel(availableModels[0].id);
+  }, [availableModels, welcomeModel]);
+
   useEffect(() => {
     if (!modelMenuOpen || !isMobile) return;
     const onKey = (e: KeyboardEvent) => {
@@ -775,7 +784,9 @@ function WelcomeScreen({
   const handleSend = () => {
     if (!input.trim() || createConversation.isPending) return;
     const content = input.trim();
-    const model = welcomeModel;
+    // Send the model the composer is actually showing: the carried-over last
+    // model may have been dropped when its key went away.
+    const model = selectedModel.id;
 
     if (status !== "authenticated") {
       // Persist the draft so it's still here after the user signs in.
@@ -1168,6 +1179,13 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
       sessionStorage.removeItem("pit_pending");
       pendingSentRef.current = conversationId;
       const queryKey = getGetAnthropicConversationQueryKey(conversationId);
+      // Only switch the new conversation to the carried model when the picker
+      // still offers it. Otherwise the server's own usable pick (set when the
+      // conversation was created) stands, and the chat never opens on "NO KEY".
+      if (!availableModels.some((m) => m.id === model)) {
+        sendMessage(content);
+        return;
+      }
       updateConversation.mutate(
         { id: conversationId, data: { model: model as UpdateAnthropicConversationBodyModel } },
         {
@@ -1181,7 +1199,7 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
     } catch {
       sessionStorage.removeItem("pit_pending");
     }
-  }, [conversationId]);
+  }, [conversationId, availableModels, queryClient, sendMessage, updateConversation]);
 
   // Reset scroll tracking when conversation changes
   useEffect(() => {

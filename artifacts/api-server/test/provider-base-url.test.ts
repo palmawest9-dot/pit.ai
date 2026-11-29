@@ -9,6 +9,7 @@ import {
   withOpenAiBaseUrl,
   type KeyedProvider,
 } from "../src/lib/provider-key.js";
+import { servedModelsForRow, unlistedModelsForRow } from "../src/lib/model-availability.js";
 
 // A live 404 against the bare origin is what a BYOK gateway answers; chat must
 // walk the same spellings discovery does. These tests use a real local HTTP
@@ -126,4 +127,30 @@ test("a rejected credential is surfaced immediately, not retried on another path
       assert.equal(hits.length, 1);
     }
   );
+});
+
+// A gateway's /models answer is partial: xpiki listed 2 of 6 Claude ids and
+// still routed Opus 4.6. Treating that answer as exhaustive emptied the picker
+// while the key card still counted 6, which is the bug this pins.
+test("a partial key listing keeps the saved models it did not mention", () => {
+  const row = {
+    providerName: "Anthropic",
+    models: ["claude-opus-4-6", "claude-sonnet-4-6", "claude-haiku-4-5", "claude-3-opus-20240229"],
+  };
+  const probe = {
+    ok: true,
+    listed: 2,
+    usable: 2,
+    models: ["claude-sonnet-4-6", "claude-haiku-4-5"],
+  };
+  assert.deepEqual(servedModelsForRow(row, probe), row.models);
+  assert.deepEqual(unlistedModelsForRow(row, probe), ["claude-opus-4-6", "claude-3-opus-20240229"]);
+});
+
+// The honest case stays: a key that answers 200 and lists only ids of another
+// brand ships nothing for this row, so the picker offers nothing.
+test("a key that lists only another brand's ids offers none of this row's", () => {
+  const row = { providerName: "OpenAI", models: ["gpt-4o"] };
+  const probe = { ok: true, listed: 16, usable: 0, models: [] };
+  assert.deepEqual(servedModelsForRow(row, probe), []);
 });

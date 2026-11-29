@@ -19,6 +19,7 @@ import {
   withOpenAiBaseUrl,
 } from "../../lib/provider-key.js";
 import { getMemory, buildMemoryPrefix, fireAndForgetMemoryUpdate } from "../../services/memory-service.js";
+import { pickUsableModel } from "../../lib/model-availability.js";
 import {
   CreateAnthropicConversationBody,
   GetAnthropicConversationParams,
@@ -125,7 +126,11 @@ router.post("/anthropic/conversations", async (req, res) => {
     .from(chatbotsConfig)
     .where(eq(chatbotsConfig.slug, DEFAULT_CHATBOT_SLUG));
 
-  const initialModel = chatbot?.isActive && chatbot.model ? chatbot.model : DEFAULT_MODEL;
+  // A chat that opens on a model its key cannot route fails on the first
+  // message, so open on a model this deployment can actually answer with.
+  const initialModel = await pickUsableModel(
+    chatbot?.isActive && chatbot.model ? chatbot.model : DEFAULT_MODEL
+  );
 
   const [conversation] = await db
     .insert(conversations)
@@ -372,6 +377,8 @@ router.post(
     let activeProvider: typeof aiProviders.$inferSelect | null = null;
     let fallbackProvider: typeof aiProviders.$inferSelect | null = null;
     let chatbotModel = "";
+    // For the usage log: which chatbot and which model actually answered.
+    let usageChatbotId: number | null = null;
 
     if (conversation.chatbotSlug) {
       const [chatbot] = await db
@@ -379,6 +386,7 @@ router.post(
         .from(chatbotsConfig)
         .where(eq(chatbotsConfig.slug, conversation.chatbotSlug));
       if (chatbot?.isActive) {
+        usageChatbotId = chatbot.id;
         systemPrompt = chatbot.systemPrompt.trim();
         chatbotModel = chatbot.model?.trim() ?? "";
         if (!activeModel) activeModel = chatbotModel;
@@ -431,6 +439,9 @@ router.post(
     let fullResponse = "";
     // Which stored key actually answered — written to the usage log below.
     let usedProviderId: number | null = activeProvider?.id ?? null;
+    let usedProviderName: string | null = activeProvider?.providerName ?? null;
+    // From here to the last chunk is the latency /admin2 shows.
+    const requestStartedAt = Date.now();
 
     /** Rough token count (≈4 characters per token) for providers that report none. */
     const estimateTokens = (text: string) => (text ? Math.ceil(text.length / 4) : 0);
@@ -442,9 +453,13 @@ router.post(
           systemPrompt + allMessages.map((m) => m.content).join("\n") + userContent;
         await db.insert(usageLogs).values({
           providerId: usedProviderId,
+          chatbotId: usageChatbotId,
           requestCount: 1,
           inputTokens: estimateTokens(inputText),
           outputTokens: estimateTokens(fullResponse),
+          // The model that answered, not just the account it was billed to.
+          model: usedProviderName ? wireModelId(usedProviderName, activeModel) : activeModel || null,
+          latencyMs: Date.now() - requestStartedAt,
           status,
           errorMessage: errorMessage ?? null,
         });
@@ -524,6 +539,7 @@ router.post(
             fullResponse = "";
             await streamFromProvider(oaiFallback);
             usedProviderId = oaiFallback.id;
+            usedProviderName = oaiFallback.providerName;
           } else {
             throw primaryErr;
           }
@@ -613,6 +629,7 @@ router.post(
           ? openAiClientFor(openrouterProvider)
           : new OpenAI({ apiKey: openrouterKey, baseURL: "https://openrouter.ai/api/v1" });
         usedProviderId = openrouterProvider?.id ?? null;
+        usedProviderName = openrouterProvider?.providerName ?? "openrouter";
         const oaiMessages = buildOaiMessages();
         const stream = await openrouterClient.chat.completions.create(
           { model: activeModel, max_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },

@@ -12,6 +12,11 @@ export const usageLogs = pgTable("usage_logs", {
   estimatedCost: real("estimated_cost").notNull().default(0),
   status: text("status").notNull().default("success"),
   errorMessage: text("error_message"),
+  // Which model answered. The provider row alone cannot say, and a usage
+  // breakdown that reads "unknown" tells the operator nothing.
+  model: text("model"),
+  // Time to first byte and full answer, so "AVG LATENCY 0ms" cannot happen.
+  latencyMs: integer("latency_ms"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 

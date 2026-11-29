@@ -18,6 +18,10 @@ export interface Provider {
   baseUrl: string;
   defaultModel: string;
   models: string[];
+  /** The saved models this key offers now (empty only when it ships none of the brand). */
+  servedModels?: string[];
+  /** Saved models the key does not list now; named on the card, still offered. */
+  unlistedModels?: string[];
   isActive: boolean;
   notes: string;
   apiKeyMasked: string | null;
@@ -64,6 +68,8 @@ export interface ProviderModelFeed {
   providerName: string;
   label: string;
   models: string[];
+  /** Saved models this key does not list now: shown as a note, still offered. */
+  unlistedModels?: string[];
   defaultModel: string;
   tier?: KeyTier;
   probe?: ProviderProbe | null;
@@ -97,6 +103,8 @@ export interface UsageLog {
   providerId: number | null;
   userId: number | null;
   status: string;
+  /** The model id that answered this request. */
+  model?: string | null;
   promptTokens: number | null;
   completionTokens: number | null;
   latencyMs: number | null;
