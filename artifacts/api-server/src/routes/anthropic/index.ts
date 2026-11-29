@@ -9,6 +9,13 @@ import { openai as openaiReplitClientFromPkg } from "@workspace/integrations-ope
 import { ai as geminiClientFromPkg } from "@workspace/integrations-gemini-ai";
 import { decryptKey } from "../../lib/crypto.js";
 import { normalizeProviderBaseUrl } from "../../lib/provider-url.js";
+import {
+  anthropicClientFor,
+  findKeyedProvider,
+  openAiClientFor,
+  resolveKeyedProviderForModel,
+  wireModelId,
+} from "../../lib/provider-key.js";
 import { getMemory, buildMemoryPrefix, fireAndForgetMemoryUpdate } from "../../services/memory-service.js";
 import {
   CreateAnthropicConversationBody,
@@ -24,13 +31,8 @@ import {
 import { eq, asc, and, count, desc, gte, lte, sql } from "drizzle-orm";
 
 if (!process.env.OPENROUTER_API_KEY) {
-  console.warn("[anthropic] OPENROUTER_API_KEY not set — OpenRouter free models will be unavailable.");
+  console.warn("[anthropic] OPENROUTER_API_KEY not set — OpenRouter falls back to the key saved on /keys.");
 }
-// Free models that stay on OpenRouter (gpt-oss-120b, minimax)
-const openrouter = new OpenAI({
-  apiKey: process.env.OPENROUTER_API_KEY ?? "not-set",
-  baseURL: "https://openrouter.ai/api/v1",
-});
 
 // Claude via Replit Anthropic integration (provisioned via setupReplitAIIntegrations)
 const anthropicClient = anthropicClientFromPkg;
@@ -388,6 +390,12 @@ router.post(
       }
     }
 
+    // A key the owner saved on /keys answers its own models even when no chatbot
+    // links that provider. This is what makes a UI-added key work end to end.
+    if (!activeProvider) {
+      activeProvider = await resolveKeyedProviderForModel(activeModel);
+    }
+
     // Fall back to per-model native maximum when no chatbot config override is set
     const resolvedMaxTokens = activeMaxTokens ?? getModelMaxTokens(activeModel);
 
@@ -434,7 +442,7 @@ router.post(
       const client = new OpenAI({ baseURL: normalizeProviderBaseUrl(provider.providerName, provider.baseUrl), apiKey });
       const oaiMessages = buildOaiMessages();
       const stream = await client.chat.completions.create(
-        { model: activeModel, max_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },
+        { model: wireModelId(provider.providerName, activeModel), max_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },
         { signal: clientClosed.signal },
       );
       for await (const chunk of stream) {
@@ -470,10 +478,8 @@ router.post(
         }
       } else if (CLAUDE_MODELS.has(activeModel) || isAnthropicNative(activeProvider)) {
         // ── Claude via Anthropic SDK — supports both legacy (no provider) and DB-configured Anthropic providers ──
-        const anthropicApiKey  = activeProvider?.apiKeyEncrypted ? decryptKey(activeProvider.apiKeyEncrypted) : undefined;
-        const anthropicBaseUrl = activeProvider?.baseUrl ?? undefined;
-        const claudeClient     = anthropicApiKey
-          ? new Anthropic({ baseURL: anthropicBaseUrl, apiKey: anthropicApiKey })
+        const claudeClient = activeProvider?.apiKeyEncrypted
+          ? anthropicClientFor(activeProvider)
           : anthropicClient;
         const history = buildClaudeHistory(allMessages.slice(0, -1));
         const currentContent = buildAnthropicContent(userContent, imageBuffer, imageMime);
@@ -537,9 +543,19 @@ router.post(
           }
         }
       } else {
-        // ── Legacy: Free/other models via OpenRouter ──
+        // ── Free/other models via OpenRouter: the /keys row first, env only as a last resort ──
+        const openrouterProvider = await findKeyedProvider("openrouter");
+        const openrouterKey = openrouterProvider
+          ? decryptKey(openrouterProvider.apiKeyEncrypted!)
+          : process.env.OPENROUTER_API_KEY;
+        if (!openrouterKey) {
+          throw new Error("No OpenRouter key configured — add one on the keys screen.");
+        }
+        const openrouterClient = openrouterProvider
+          ? openAiClientFor(openrouterProvider)
+          : new OpenAI({ apiKey: openrouterKey, baseURL: "https://openrouter.ai/api/v1" });
         const oaiMessages = buildOaiMessages();
-        const stream = await openrouter.chat.completions.create(
+        const stream = await openrouterClient.chat.completions.create(
           { model: activeModel, max_tokens: resolvedMaxTokens, messages: oaiMessages, stream: true },
           { signal: clientClosed.signal },
         );

@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { db, userMemories, userStats } from "@workspace/db";
 import { getBotMemoryEnabled } from "../lib/bot-settings";
+import { completeWithProvider, findKeyedProvider, openAiClientFor } from "../lib/provider-key";
 import { anthropic as anthropicIntegration } from "@workspace/integrations-anthropic-ai";
 import { openai as openaiReplitClient } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClient } from "@workspace/integrations-gemini-ai";
@@ -221,6 +222,17 @@ async function runExtractor(
   choice: ExtractorChoice,
   prompt: string,
 ): Promise<string> {
+  // The key saved on /keys for this provider's family wins over the env integration.
+  const keyedProvider = await findKeyedProvider(choice.provider);
+  if (keyedProvider) {
+    return completeWithProvider(keyedProvider, {
+      model: choice.model,
+      maxTokens: 1024,
+      systemPrompt: EXTRACTOR_SYSTEM_PROMPT,
+      messages: [{ role: "user", content: prompt }],
+    });
+  }
+
   if (choice.provider === "anthropic") {
     const stream = anthropicIntegration.messages.stream({
       model: choice.model,
@@ -260,13 +272,16 @@ async function runExtractor(
   }
 
   // openrouter
-  if (!process.env.OPENROUTER_API_KEY) {
-    throw new Error("OPENROUTER_API_KEY not set — cannot run OpenRouter extractor");
+  const openrouterRow = await findKeyedProvider("openrouter");
+  const openrouterKey = openrouterRow
+    ? undefined
+    : process.env.OPENROUTER_API_KEY;
+  if (!openrouterRow && !openrouterKey) {
+    throw new Error("No OpenRouter key configured — add one on the keys screen");
   }
-  const openrouter = new OpenAI({
-    apiKey: process.env.OPENROUTER_API_KEY,
-    baseURL: "https://openrouter.ai/api/v1",
-  });
+  const openrouter = openrouterRow
+    ? openAiClientFor(openrouterRow)
+    : new OpenAI({ apiKey: openrouterKey, baseURL: "https://openrouter.ai/api/v1" });
   const response = await openrouter.chat.completions.create({
     model: choice.model,
     max_tokens: 1024,

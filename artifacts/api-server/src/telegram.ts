@@ -9,6 +9,13 @@ import { db } from "@workspace/db";
 import { conversations, messages, settings, telegramBindings, linkCodes, users, chatbotsConfig, DEFAULT_CHATBOT_SLUG } from "@workspace/db";
 void users;
 import { isAgentConnected } from "./agent-ws";
+import {
+  completeWithProvider,
+  findKeyedProvider,
+  openAiClientFor,
+  resolveKeyedProviderForModel,
+  wireModelId,
+} from "./lib/provider-key";
 import { initApprovalHandler } from "./agent-approval";
 import { runOpenCodeLoop, stopRun, STOPPED_SENTINEL } from "./services/opencode-executor";
 import {
@@ -314,6 +321,17 @@ async function simpleChat(
     .from(messages)
     .where(eq(messages.conversationId, convId))
     .orderBy(asc(messages.createdAt));
+
+  // ── A key saved on /keys answers its own models; env integrations are the fallback ──
+  const keyedProvider = await resolveKeyedProviderForModel(model);
+  if (keyedProvider) {
+    return completeWithProvider(keyedProvider, {
+      model,
+      maxTokens: resolvedMaxTokens,
+      systemPrompt,
+      messages: allMessages.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
+    });
+  }
 
   // ── Claude via Replit Anthropic integration ──
   if (CLAUDE_MODELS.has(model)) {
@@ -1046,11 +1064,18 @@ export function startTelegramBot() {
           clearInterval(typingInterval);
         }
       } else {
-        // ── Non-Claude models: use OpenRouter vision (data URI) ──
-        const openrouterClient = new OpenAI({
-          apiKey: process.env.OPENROUTER_API_KEY,
-          baseURL: "https://openrouter.ai/api/v1",
-        });
+        // ── Non-Claude models: OpenRouter vision (data URI), preferring the /keys row ──
+        const visionProvider = await resolveKeyedProviderForModel(conv.model);
+        const visionEnvKey = process.env.OPENROUTER_API_KEY;
+        if (!visionProvider && !visionEnvKey) {
+          throw new Error("No OpenRouter key configured — add one on the keys screen.");
+        }
+        const openrouterClient = visionProvider
+          ? openAiClientFor(visionProvider)
+          : new OpenAI({ apiKey: visionEnvKey, baseURL: "https://openrouter.ai/api/v1" });
+        const visionModel = visionProvider
+          ? wireModelId(visionProvider.providerName, conv.model)
+          : conv.model;
         const historyMessages = priorMessages.map((m) => ({
           role: m.role as "user" | "assistant",
           content: m.content,
@@ -1064,7 +1089,7 @@ export function startTelegramBot() {
         imageContent.push({ type: "text", text: caption || "What do you see? Take any relevant actions." });
 
         const response = await openrouterClient.chat.completions.create({
-          model: conv.model,
+          model: visionModel,
           max_tokens: chatbotMaxTokens,
           messages: [
             ...(memorySystemPrompt ? [{ role: "system" as const, content: memorySystemPrompt }] : []),
@@ -1316,13 +1341,17 @@ export function startTelegramBot() {
           { role: "user" as const, content: promptText },
         ];
 
-        const openrouterClient = new OpenAI({
-          apiKey: process.env.OPENROUTER_API_KEY,
-          baseURL: "https://openrouter.ai/api/v1",
-        });
+        const fileKeyedProvider = await resolveKeyedProviderForModel(conv.model);
 
         // Route to the appropriate non-Claude provider
-        if (conv.model.startsWith("google/")) {
+        if (fileKeyedProvider) {
+          reply = await completeWithProvider(fileKeyedProvider, {
+            model: conv.model,
+            maxTokens: chatbotMaxTokens,
+            systemPrompt: memorySystemPrompt,
+            messages: allForModel,
+          });
+        } else if (conv.model.startsWith("google/")) {
           const geminiModel = conv.model.replace("google/", "");
           const geminiHistory = allForModel.slice(0, -1).map((m) => ({
             role: (m.role === "assistant" ? "model" : "user") as "user" | "model",
@@ -1356,8 +1385,12 @@ export function startTelegramBot() {
           const openRouterMessages = memorySystemPrompt
             ? [{ role: "system" as const, content: memorySystemPrompt }, ...allForModel]
             : allForModel;
+          const openrouterRow = await findKeyedProvider("openrouter");
+          const openrouterClient = openrouterRow
+            ? openAiClientFor(openrouterRow)
+            : new OpenAI({ apiKey: process.env.OPENROUTER_API_KEY, baseURL: "https://openrouter.ai/api/v1" });
           const response = await openrouterClient.chat.completions.create({
-            model: conv.model,
+            model: openrouterRow ? wireModelId("openrouter", conv.model) : conv.model,
             max_tokens: chatbotMaxTokens,
             messages: openRouterMessages,
           });
