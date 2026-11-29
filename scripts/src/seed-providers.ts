@@ -46,7 +46,13 @@ interface ProviderSeed {
   providerName: string;
   label: string;
   baseUrl: string;
-  apiKeyEnvVar: string;
+  /**
+   * Env var the seed may read a key from. Anthropic and OpenAI (the xpiki gift
+   * key) are seeded this way. Gemini and OpenRouter have no key here on purpose:
+   * the end user supplies their own key in the keyring (BYOK), so a seed must
+   * never write one into the database.
+   */
+  apiKeyEnvVar?: string;
   defaultModel: string;
   models: string[];
   notes: string;
@@ -95,7 +101,6 @@ const PROVIDERS: ProviderSeed[] = [
       process.env.AI_INTEGRATIONS_GEMINI_BASE_URL,
       "https://generativelanguage.googleapis.com/v1beta/openai",
     ),
-    apiKeyEnvVar: "AI_INTEGRATIONS_GEMINI_API_KEY",
     defaultModel: "google/gemini-2.5-flash",
     models: [
       "google/gemini-2.5-flash",
@@ -110,7 +115,6 @@ const PROVIDERS: ProviderSeed[] = [
     providerName: "openrouter",
     label: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
-    apiKeyEnvVar: "OPENROUTER_API_KEY",
     defaultModel: "openai/gpt-4o",
     models: [
       "openai/gpt-4o",
@@ -140,7 +144,32 @@ async function seed() {
     let skipped = 0;
 
     for (const p of PROVIDERS) {
-      const rawKey = process.env[p.apiKeyEnvVar];
+      const rawKey = p.apiKeyEnvVar ? process.env[p.apiKeyEnvVar] : undefined;
+
+      if (!p.apiKeyEnvVar) {
+        // BYOK provider: keep the row and its metadata current, but never write a
+        // key and never touch the model list — whatever the keyring stored stands.
+        const res = await client.query(
+          `UPDATE ai_providers
+           SET label         = $2,
+               base_url      = $3,
+               default_model = $4,
+               notes         = $6,
+               updated_at    = NOW()
+           WHERE provider_name = $1
+           RETURNING id, (api_key_encrypted IS NOT NULL) AS has_key`,
+          [p.providerName, p.label, p.baseUrl, p.defaultModel, JSON.stringify(p.models), p.notes],
+        );
+        if (res.rows.length > 0) {
+          const kept = res.rows[0].has_key ? "existing key kept" : "no key (user supplies one)";
+          console.log(`  [OK]   ${p.label} → id=${res.rows[0].id} (${kept})`);
+          inserted++;
+        } else {
+          console.warn(`  [SKIP] ${p.label} — no row yet; create it from the keyring`);
+          skipped++;
+        }
+        continue;
+      }
 
       if (!rawKey) {
         // No API key available — try to backfill models on an existing row only.

@@ -9,6 +9,8 @@ export interface AdminMe {
   email: string;
 }
 
+export type KeyTier = "free" | "paid" | "unknown";
+
 export interface Provider {
   id: number;
   providerName: string;
@@ -19,6 +21,7 @@ export interface Provider {
   isActive: boolean;
   notes: string;
   apiKeyMasked: string | null;
+  tier?: KeyTier;
   createdAt: string;
   updatedAt: string;
 }
@@ -49,6 +52,7 @@ export interface ProviderModelFeed {
   label: string;
   models: string[];
   defaultModel: string;
+  tier?: KeyTier;
 }
 
 export interface AdminUser {

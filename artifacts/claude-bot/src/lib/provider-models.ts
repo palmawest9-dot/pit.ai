@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { adminApi, type ProviderModelFeed } from "@/lib/admin-api";
+import { adminApi, type KeyTier, type ProviderModelFeed } from "@/lib/admin-api";
 import { useAuth } from "@/lib/auth-context";
 import type { ModelOption } from "@/components/model-picker";
 
@@ -46,6 +46,37 @@ const BRAND_WORDS: Record<string, string> = {
   preview: "Preview",
   latest: "Latest",
 };
+
+/** Models whose tag is this one come from OpenRouter: free only when marked. */
+const COMMUNITY_TAG = "Others";
+
+export type ModelCost = "free" | "paid" | "included";
+
+/**
+ * Cost status of one model — the single place that decides it.
+ *
+ * An OpenRouter model ending in `:free` is free; any other OpenRouter model needs
+ * credits, so a free key gets an error on it. Models reached through the
+ * Anthropic/OpenAI (xpiki) and Google keys work with the workspace key and are
+ * never marked paid.
+ */
+export function modelCost(tag: string, id: string): ModelCost {
+  if (tag !== COMMUNITY_TAG) return "included";
+  return /:free$/i.test(id) ? "free" : "paid";
+}
+
+/** Free ids in a raw model list (the key cards hold ids before they are options). */
+export function freeCount(ids: readonly string[]): number {
+  return ids.filter((id) => /:free$/i.test(id)).length;
+}
+
+export function communityCounts(models: readonly ModelOption[]): { free: number; total: number } {
+  const community = models.filter((m) => m.tag === COMMUNITY_TAG);
+  return {
+    free: community.filter((m) => modelCost(m.tag, m.id) === "free").length,
+    total: community.length,
+  };
+}
 
 /**
  * Identity of a model, independent of where it was listed: provider namespace and
@@ -131,18 +162,27 @@ export function mergeModels(
       const key = modelKey(id);
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      const { label, free } = humanizeModelId(id);
+      const { label } = humanizeModelId(id);
       out.push({
         id,
         label,
         shortLabel: label.length > 22 ? `${label.slice(0, 21)}…` : label,
         desc: `From your ${provider.label} key`,
         tag,
-        badge: free ? "free" : "discovered",
+        badge: "discovered",
       });
     }
   }
-  return out;
+  // Badge precedence: free, then paid, then what the row already carried —
+  // "discovered" for key models, the seed's own badge for the seeded rows.
+  return out.map((m) => {
+    const cost = modelCost(m.tag, m.id);
+    return {
+      ...m,
+      cost,
+      badge: cost === "free" ? "free" : cost === "paid" ? "paid" : m.badge,
+    };
+  });
 }
 
 /**
@@ -187,6 +227,19 @@ export function useAutoDiscoverModels(): void {
       await queryClient.invalidateQueries({ queryKey: ["admin2", "providers", "models"] });
     })();
   }, [providers.isSuccess, providers.data, queryClient]);
+}
+
+export function useOpenRouterKey(): { hasKey: boolean; tier: KeyTier } {
+  const { status } = useAuth();
+  const { data } = useQuery({
+    queryKey: ["admin2", "providers", "models"],
+    queryFn: () => adminApi.providers.models(),
+    staleTime: 30_000,
+    retry: false,
+    enabled: status === "authenticated",
+  });
+  const entry = (data ?? []).find((p) => p.providerName.toLowerCase() === "openrouter");
+  return { hasKey: Boolean(entry), tier: entry?.tier ?? "unknown" };
 }
 
 export function useAvailableModels(base: readonly ModelOption[]): ModelOption[] {

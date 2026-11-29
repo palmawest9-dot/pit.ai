@@ -17,7 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { adminApi, type Provider } from "@/lib/admin-api";
-import { useAutoDiscoverModels } from "@/lib/provider-models";
+import { useAutoDiscoverModels, freeCount } from "@/lib/provider-models";
 import { cn } from "@/lib/utils";
 
 /**
@@ -323,6 +323,20 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
           </div>
         </div>
         <StatusChip provider={provider} />
+        {provider?.tier && provider.tier !== "unknown" && (
+          <span
+            data-testid={`tier-${slot.key}`}
+            title="Probed from this key — is_free_tier on the provider"
+            className={cn(
+              "kg-mono inline-flex items-center rounded-[4px] border px-2 py-1 text-[9.5px] uppercase tracking-[0.14em]",
+              provider.tier === "free"
+                ? "border-[var(--kg-accent-line)] text-[var(--kg-accent)]"
+                : "border-[var(--kg-line-strong)] text-[var(--kg-warn)]"
+            )}
+          >
+            {provider.tier === "free" ? "Free key" : "Paid key"}
+          </span>
+        )}
       </div>
 
       <div className="space-y-3 px-4 py-3">
@@ -556,7 +570,14 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
             default model <span className="text-[var(--kg-muted)]">{provider.defaultModel}</span>
             {" · "}
             {(() => {
-              const count = provider.models.length || slot.models.length;
+              const list = provider.models.length ? provider.models : slot.models;
+              const count = list.length;
+              const free = freeCount(list);
+              // OpenRouter mixes free and paid models; show both numbers so a
+              // free key knows how much of the row is usable.
+              if (slot.key === "openrouter") {
+                return `${count} models, ${free} free`;
+              }
               return `${count} model${count === 1 ? "" : "s"}`;
             })()}
           </p>

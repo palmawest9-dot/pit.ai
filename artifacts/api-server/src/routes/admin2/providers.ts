@@ -40,7 +40,11 @@ function safeProvider(row: typeof aiProviders.$inferSelect, includeDecrypted = f
 // GET /api/admin2/providers
 router.get("/", requireAdmin("viewer"), async (_req, res) => {
   const rows = await db.select().from(aiProviders).orderBy(asc(aiProviders.createdAt));
-  res.json(rows.map((r) => safeProvider(r)));
+  res.json(
+    await Promise.all(
+      rows.map(async (r) => ({ ...safeProvider(r), tier: await providerTier(r) }))
+    )
+  );
 });
 
 // GET /api/admin2/providers/models
@@ -50,17 +54,21 @@ router.get("/", requireAdmin("viewer"), async (_req, res) => {
 // Express does not read "models" as an id.
 router.get("/models", requireAdmin("viewer"), async (_req, res) => {
   const rows = await db.select().from(aiProviders).orderBy(asc(aiProviders.createdAt));
-  res.json(
+  const feed = await Promise.all(
     rows
-      .filter((r) => r.isActive && (r.models.length > 0 || r.apiKeyEncrypted))
-      .map((r) => ({
+      // Only providers that actually hold a key contribute models. With no key a
+      // provider shows just its seeded rows in the chat picker.
+      .filter((r) => r.isActive && r.apiKeyEncrypted)
+      .map(async (r) => ({
         id: r.id,
         providerName: r.providerName,
         label: r.label,
         models: r.models,
         defaultModel: r.defaultModel,
+        tier: await providerTier(r),
       }))
   );
+  res.json(feed);
 });
 
 // GET /api/admin2/providers/:id
@@ -332,6 +340,77 @@ async function probeProviderModels(row: typeof aiProviders.$inferSelect): Promis
   return probeModelList({ providerName: row.providerName, baseUrl: row.baseUrl, apiKey });
 }
 
+/* ---------- OpenRouter key tier ---------- */
+
+export type KeyTier = "free" | "paid" | "unknown";
+
+/**
+ * Whether an OpenRouter key is on the free tier, decided by probing the provider
+ * with the key stored in the database row (the same key the model probe uses).
+ *
+ * The answer is held in a short-lived server cache keyed by row id + updatedAt
+ * rather than a new column: the key's own `is_free_tier` is authoritative, the
+ * call is cheap, and this deployment takes no schema change for it.
+ */
+const TIER_TTL_MS = 10 * 60_000;
+const TIER_FAIL_TTL_MS = 60_000;
+const tierCache = new Map<string, { tier: KeyTier; checkedAt: number }>();
+
+export async function probeOpenRouterTier(baseUrl: string, apiKey: string): Promise<KeyTier> {
+  const base = baseUrl.trim().replace(/\/+$/, "");
+  const candidates = [`${base}/auth/key`];
+  try {
+    const { origin } = new URL(base);
+    const canonical = `${origin}/api/v1/auth/key`;
+    if (!candidates.includes(canonical)) candidates.push(canonical);
+  } catch {
+    // Not absolute: the stored base is the only candidate.
+  }
+
+  for (const url of candidates) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      const response = await fetch(url, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${apiKey}` },
+        signal: controller.signal,
+      });
+      if (!response.ok) continue;
+      const body = (await response.json().catch(() => null)) as
+        | { data?: { is_free_tier?: unknown } }
+        | null;
+      const flag = body?.data?.is_free_tier;
+      if (flag === true) return "free";
+      if (flag === false) return "paid";
+    } catch {
+      // Try the next candidate, then fall back to "unknown".
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  return "unknown";
+}
+
+async function providerTier(row: typeof aiProviders.$inferSelect): Promise<KeyTier | undefined> {
+  if (row.providerName.toLowerCase() !== "openrouter" || !row.apiKeyEncrypted) return undefined;
+  const cacheKey = `${row.id}:${row.updatedAt.toISOString()}`;
+  const cached = tierCache.get(cacheKey);
+  const ttl = cached?.tier === "unknown" ? TIER_FAIL_TTL_MS : TIER_TTL_MS;
+  if (cached && Date.now() - cached.checkedAt < ttl) return cached.tier;
+
+  let apiKey: string | null = null;
+  try {
+    apiKey = decryptKey(row.apiKeyEncrypted);
+  } catch {
+    apiKey = null;
+  }
+  if (!apiKey) return "unknown";
+  const tier = await probeOpenRouterTier(row.baseUrl, apiKey);
+  tierCache.set(cacheKey, { tier, checkedAt: Date.now() });
+  return tier;
+}
+
 router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isFinite(id)) { res.status(400).json({ error: "Invalid id" }); return; }
@@ -359,6 +438,7 @@ router.post("/:id/test", requireAdmin("editor"), async (req, res) => {
     models: probe.models,
     sources: probe.sources,
     modelCount: probe.models.length,
+    tier: await providerTier(row),
   });
 });
 

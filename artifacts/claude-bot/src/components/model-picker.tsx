@@ -1,6 +1,12 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { Check, KeyRound } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  communityCounts,
+  modelCost,
+  useOpenRouterKey,
+  type ModelCost,
+} from "@/lib/provider-models";
 
 /**
  * Keyring Console model picker.
@@ -16,6 +22,7 @@ export interface ModelOption {
   desc: string;
   tag: string;
   badge?: string;
+  cost?: ModelCost;
 }
 
 const PROVIDER_META: Record<
@@ -25,7 +32,7 @@ const PROVIDER_META: Record<
   Claude: { name: "Anthropic", key: "anthropic", glyph: "A", order: 0 },
   GPT: { name: "OpenAI", key: "openai", glyph: "O", order: 1 },
   Gemini: { name: "Google", key: "gemini", glyph: "G", order: 2 },
-  Others: { name: "Community", key: "openrouter", glyph: "·", order: 3 },
+  Others: { name: "OpenRouter", key: "openrouter", glyph: "·", order: 3 },
 };
 
 function providerOf(tag: string) {  return (
@@ -53,16 +60,32 @@ export function ModelPicker({
   onSelect: (id: string) => void;
   onManageKeys?: () => void;
 }) {
+  const [freeOnly, setFreeOnly] = useState(true);
+  const { hasKey: hasOpenRouterKey, tier: openRouterTier } = useOpenRouterKey();
+  // A free-tier key cannot run paid OpenRouter models, so they are not offered at
+  // all; a paid key gets the toggle (it starts on the free view).
+  const freeKey = openRouterTier === "free";
+  const hidePaid = hasOpenRouterKey && (freeKey || freeOnly);
+  const counts = useMemo(() => communityCounts(models), [models]);
+
   const sections = useMemo(() => {
     const tags = Array.from(new Set(models.map((m) => m.tag))).sort(
       (a, b) => providerOf(a).order - providerOf(b).order
     );
-    return tags.map((tag) => ({
-      tag,
-      provider: providerOf(tag),
-      items: models.filter((m) => m.tag === tag),
-    }));
-  }, [models]);
+    return tags.map((tag) => {
+      const all = models.filter((m) => m.tag === tag);
+      const isCommunity = tag === "Others";
+      const hidden = isCommunity && hidePaid;
+      return {
+        tag,
+        provider: providerOf(tag),
+        isCommunity,
+        total: all.length,
+        free: all.filter((m) => modelCost(m.tag, m.id) === "free").length,
+        items: hidden ? all.filter((m) => modelCost(m.tag, m.id) === "free") : all,
+      };
+    });
+  }, [models, hidePaid]);
 
   return (
     <div className="kg-glass w-full overflow-hidden rounded-xl">
@@ -79,6 +102,51 @@ export function ModelPicker({
           </button>
         )}
       </div>
+
+      {hasOpenRouterKey && !freeKey && (
+        <button
+          type="button"
+          role="switch"
+          aria-checked={freeOnly}
+          onClick={() => setFreeOnly((value) => !value)}
+          data-testid="toggle-free-only"
+          className="kg-focus flex min-h-[38px] w-full items-center justify-between gap-3 border-b border-[var(--kg-line)] px-3 py-1 text-left"
+        >
+          <span
+            className={cn(
+              "kg-mono text-[10px] uppercase tracking-[0.14em]",
+              freeOnly ? "text-[var(--kg-accent)]" : "text-[var(--kg-muted)]"
+            )}
+          >
+            Free only
+          </span>
+          <span
+            aria-hidden
+            className={cn(
+              "relative block h-[14px] w-[26px] shrink-0 rounded-full border transition-colors duration-150",
+              freeOnly
+                ? "border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]"
+                : "border-[var(--kg-line-strong)] bg-transparent"
+            )}
+          >
+            <span
+              className={cn(
+                "absolute top-[1px] h-[10px] w-[10px] rounded-full transition-all duration-150",
+                freeOnly ? "left-[13px] bg-[var(--kg-accent)]" : "left-[1px] bg-[var(--kg-faint)]"
+              )}
+            />
+          </span>
+        </button>
+      )}
+
+      {hasOpenRouterKey && freeKey && (
+        <p
+          data-testid="openrouter-free-tier-note"
+          className="kg-mono border-b border-[var(--kg-line)] px-3 py-2 text-[10px] uppercase tracking-[0.14em] text-[var(--kg-accent)]"
+        >
+          Free key — free models only
+        </p>
+      )}
 
       <div className="overflow-visible">
         {sections.map((section) => {
@@ -105,9 +173,18 @@ export function ModelPicker({
                 <span className="kg-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kg-muted)]">
                   {section.provider.name}
                 </span>
-                <span className="kg-mono text-[10px] text-[var(--kg-faint)]">
-                  {section.provider.key}
-                </span>
+                {section.isCommunity ? (
+                  <span
+                    className="kg-mono text-[10px] text-[var(--kg-faint)]"
+                    data-testid="openrouter-free-count"
+                  >
+                    {section.free} free of {section.total}
+                  </span>
+                ) : (
+                  <span className="kg-mono text-[10px] text-[var(--kg-faint)]">
+                    {section.provider.key}
+                  </span>
+                )}
                 {currentInSection && (
                   <span className="kg-mono ml-auto inline-flex items-center gap-1 text-[9px] uppercase tracking-[0.14em] text-[var(--kg-accent)]">
                     <span className="kg-live h-1 w-1 rounded-full bg-[var(--kg-accent)]" />
@@ -117,6 +194,12 @@ export function ModelPicker({
               </div>
 
               <div role="listbox" aria-label={`${section.provider.name} models`}>
+                {section.isCommunity && freeOnly && section.items.length === 0 && (
+                  <p className="px-3 py-2 text-[11px] leading-relaxed text-[var(--kg-muted)]">
+                    No free models on this key — turn Free only off to see the paid
+                    ones.
+                  </p>
+                )}
                 {section.items.map((m) => {
                   const isActive = m.id === currentModelId;
                   return (
@@ -154,7 +237,16 @@ export function ModelPicker({
                             {m.label}
                           </span>
                           {m.badge && (
-                            <span className="kg-mono shrink-0 rounded-[3px] border border-[var(--kg-line)] px-1 py-px text-[9px] uppercase tracking-[0.12em] text-[var(--kg-faint)]">
+                            <span
+                              className={cn(
+                                "kg-mono shrink-0 rounded-[3px] border px-1 py-px text-[9px] uppercase tracking-[0.12em]",
+                                m.cost === "free"
+                                  ? "border-[var(--kg-accent-line)] text-[var(--kg-accent)]"
+                                  : m.cost === "paid"
+                                    ? "border-[var(--kg-line-strong)] text-[var(--kg-warn)]"
+                                    : "border-[var(--kg-line)] text-[var(--kg-faint)]"
+                              )}
+                            >
                               {m.badge}
                             </span>
                           )}
