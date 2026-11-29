@@ -95,12 +95,12 @@ function DashboardAuthed({
               My Dashboard
             </h1>
             <p className="text-xs text-[#a6adb8]" data-testid="text-dashboard-user">
-              Signed in as <span className="text-white/70">{userEmail}</span>
+              Signed in as <span className="text-[#d3d7dd]">{userEmail}</span>
             </p>
           </div>
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md border border-white/10 text-white/65 hover:text-white hover:bg-white/5 transition-colors"
+            className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-md border border-white/10 text-[#d3d7dd] hover:text-white hover:bg-white/5 transition-colors"
             data-testid="link-back-to-chat"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to chat
@@ -187,7 +187,7 @@ function ConversationsSection({
         <header className="px-3 py-2.5 flex items-center justify-between border-b border-white/10">
           <div className="flex items-center gap-1.5">
             <MessageSquare className="w-3.5 h-3.5 text-pink-300" />
-            <h2 className="text-xs font-semibold uppercase tracking-wide text-white/70">
+            <h2 className="text-xs font-semibold uppercase tracking-wide text-[#b9bfc9]">
               Conversations
             </h2>
           </div>

@@ -157,7 +157,7 @@ export function MemoryPanel({
         />
 
         <div className="flex items-center justify-between relative">
-          <p className="text-xs font-semibold text-white/80 flex items-center gap-1.5">
+          <p className="text-xs font-semibold text-[#d3d7dd] flex items-center gap-1.5">
             <Brain className="w-3.5 h-3.5 text-pink-300" /> Memory
           </p>
           {showClose && (
@@ -187,7 +187,7 @@ export function MemoryPanel({
           }}
         >
           <div className="flex flex-col min-w-0">
-            <p className="text-[11px] font-semibold text-white/80">Auto-learn</p>
+            <p className="text-[11px] font-semibold text-[#d3d7dd]">Auto-learn</p>
             <p className="text-[10px] text-white/40 leading-snug">
               Let Pit AI quietly extract facts after each reply.
             </p>
