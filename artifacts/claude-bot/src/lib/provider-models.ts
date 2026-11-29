@@ -50,6 +50,21 @@ const BRAND_WORDS: Record<string, string> = {
 /** Models whose tag is this one come from OpenRouter: free only when marked. */
 const COMMUNITY_TAG = "Others";
 
+/**
+ * Card a provider row gets when it is not one of the known brands. It keeps its
+ * own name instead of falling into "Others": only OpenRouter models carry the
+ * free/paid split, so a BYOK row for any other service must never have its
+ * models hidden by the free-only filter.
+ */
+export function tagForProvider(providerName: string): string {
+  const tag = providerName
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+  return tag || COMMUNITY_TAG;
+}
+
 export type ModelCost = "free" | "paid" | "included";
 
 /**
@@ -157,7 +172,7 @@ export function mergeModels(
   const seen = new Set(base.map((m) => modelKey(m.id)));
   const out: ModelOption[] = [...base];
   for (const provider of providers) {
-    const tag = TAG_BY_PROVIDER[provider.providerName.toLowerCase()] ?? "Others";
+    const tag = TAG_BY_PROVIDER[provider.providerName.toLowerCase()] ?? tagForProvider(provider.providerName);
     for (const id of provider.models) {
       const key = modelKey(id);
       if (!key || seen.has(key)) continue;

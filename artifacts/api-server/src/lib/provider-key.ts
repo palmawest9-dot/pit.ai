@@ -29,6 +29,22 @@ export function modelFamily(model: string): ProviderFamily {
   return "openrouter";
 }
 
+/**
+ * Identity of a model id, independent of the key that listed it: the provider
+ * namespace and the OpenRouter `:free` suffix are not part of the model, and
+ * case does not matter. `openai/gpt-4o`, `gpt-4o` and `gpt-4o:free` are one.
+ */
+export function modelKey(model: string): string {
+  const bare = model.replace(/:free$/i, "").trim();
+  const last = bare.includes("/") ? bare.split("/").pop() ?? bare : bare;
+  return last.toLowerCase();
+}
+
+/** Anthropic's own API is the only supported protocol that is not OpenAI-compatible. */
+export function speaksAnthropic(provider: KeyedProvider): boolean {
+  return provider.providerName === "anthropic";
+}
+
 /** The model id the provider's own API expects (strip our routing prefixes). */
 export function wireModelId(providerName: string, model: string): string {
   const id = model.trim();
@@ -77,17 +93,24 @@ export async function findKeyedProvider(providerName: ProviderFamily): Promise<K
 }
 
 /**
- * Provider that must answer `model`: the row for its family when that row holds
- * a key, otherwise any keyed row that lists this exact model id.
+ * Provider that must answer `model`. BYOK: the models a key discovered are the
+ * source of truth, so a key that listed this model is chosen first, whatever
+ * its provider name. The model's family is only a fallback for ids that no
+ * stored model list has caught up with yet. There is no provider allow-list:
+ * any active row holding a key can serve any model it discovered.
  */
 export async function resolveKeyedProviderForModel(model: string): Promise<KeyedProvider | null> {
-  const familyRow = await findKeyedProvider(modelFamily(model));
-  if (familyRow) return familyRow;
-
   const wanted = model.trim();
-  const bare = wanted.replace(/^openrouter\//, "");
   const rows = await listKeyedProviders();
-  return rows.find((row) => row.models.includes(wanted) || row.models.includes(bare)) ?? null;
+
+  const exact = rows.find((row) => row.models.some((m) => m.trim() === wanted));
+  if (exact) return exact;
+
+  const key = modelKey(wanted);
+  const discovered = rows.find((row) => row.models.some((m) => modelKey(m) === key));
+  if (discovered) return discovered;
+
+  return findKeyedProvider(modelFamily(wanted));
 }
 
 function keyOf(provider: KeyedProvider): string {

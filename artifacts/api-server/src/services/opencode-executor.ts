@@ -6,6 +6,13 @@ import { db } from "@workspace/db";
 import { messages } from "@workspace/db";
 import { isAgentConnected, executeTool } from "../agent-ws";
 import { requestApproval } from "../agent-approval";
+import {
+  anthropicClientFor,
+  completeWithProvider,
+  resolveKeyedProviderForModel,
+  speaksAnthropic,
+  wireModelId,
+} from "../lib/provider-key.js";
 
 // ── Loop constants ─────────────────────────────────────────────────────────
 const MAX_RECOVER_ATTEMPTS = 3;
@@ -551,7 +558,11 @@ export async function runOpenCodeLoop({
 
   try {
   const userWantsScreenshot = userAskedForScreenshot(userText);
-  const anthropic = anthropicIntegration;
+  // BYOK: the key saved on /keys for this model answers the turn. The env
+  // integration is only a fallback when no row holds a key for it.
+  const keyedProvider = await resolveKeyedProviderForModel(model);
+  const anthropic = keyedProvider ? anthropicClientFor(keyedProvider) : anthropicIntegration;
+  const apiModel = keyedProvider ? wireModelId(keyedProvider.providerName, model) : model;
 
   // Load the full conversation history in chronological order so the model
   // has complete context regardless of how long the session has been running.
@@ -615,6 +626,20 @@ export async function runOpenCodeLoop({
   let totalIterations = 0;
   let consecutiveErrors = 0;
 
+  // A keyed provider that speaks the OpenAI protocol (OpenRouter, Gemini, any
+  // BYOK row) answers in one shot: the tool loop below needs the native
+  // Anthropic API. Without this, a Claude model picked from such a key would
+  // have been sent to the env Anthropic integration instead of the user's key.
+  if (keyedProvider && !speaksAnthropic(keyedProvider)) {
+    finalText = await completeWithProvider(keyedProvider, {
+      model,
+      maxTokens,
+      systemPrompt: augmentedSystem,
+      messages: allRows.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
+    });
+    return finalText;
+  }
+
   // Per-turn mouse_click tracker (cleared automatically when this function
   // returns). Used by the repeat-click guard to refuse near-duplicate clicks
   // that would otherwise burn the iteration budget without ever progressing.
@@ -626,7 +651,7 @@ export async function runOpenCodeLoop({
   // coordinate guess, whether to use a keyboard shortcut instead) BEFORE
   // emitting tool_use. Hidden from the user — only the final text answer
   // reaches Telegram.
-  const useThinking = /sonnet-4|opus-4/i.test(model);
+  const useThinking = /sonnet-4|opus-4/i.test(apiModel);
   const thinkingConfig = useThinking
     ? ({ type: "enabled", budget_tokens: 1500 } as const)
     : undefined;
@@ -672,7 +697,7 @@ export async function runOpenCodeLoop({
     try {
       response = await anthropic.messages.stream(
         {
-          model,
+          model: apiModel,
           max_tokens: effectiveMaxTokens,
           ...(thinkingConfig ? { thinking: thinkingConfig } : {}),
           system: augmentedSystem,

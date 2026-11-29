@@ -394,8 +394,12 @@ async function simpleChat(
   }
 
   // ── Free models via OpenRouter (gpt-oss-120b:free, minimax:free) ──
+  const openrouterEnvKey = process.env.OPENROUTER_API_KEY;
+  if (!openrouterEnvKey) {
+    throw new Error(`No key can serve "${model}" — add one on the keys screen.`);
+  }
   const openrouter = new OpenAI({
-    apiKey: process.env.OPENROUTER_API_KEY,
+    apiKey: openrouterEnvKey,
     baseURL: "https://openrouter.ai/api/v1",
   });
   const chatMessages = allMessages.map((m) => ({
@@ -1386,9 +1390,13 @@ export function startTelegramBot() {
             ? [{ role: "system" as const, content: memorySystemPrompt }, ...allForModel]
             : allForModel;
           const openrouterRow = await findKeyedProvider("openrouter");
+          const openrouterEnvKey = process.env.OPENROUTER_API_KEY;
+          if (!openrouterRow && !openrouterEnvKey) {
+            throw new Error(`No key can serve "${conv.model}" — add one on the keys screen.`);
+          }
           const openrouterClient = openrouterRow
             ? openAiClientFor(openrouterRow)
-            : new OpenAI({ apiKey: process.env.OPENROUTER_API_KEY, baseURL: "https://openrouter.ai/api/v1" });
+            : new OpenAI({ apiKey: openrouterEnvKey, baseURL: "https://openrouter.ai/api/v1" });
           const response = await openrouterClient.chat.completions.create({
             model: openrouterRow ? wireModelId("openrouter", conv.model) : conv.model,
             max_tokens: chatbotMaxTokens,

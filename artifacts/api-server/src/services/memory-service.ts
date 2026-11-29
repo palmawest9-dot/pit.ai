@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { db, userMemories, userStats } from "@workspace/db";
 import { getBotMemoryEnabled } from "../lib/bot-settings";
-import { completeWithProvider, findKeyedProvider, openAiClientFor } from "../lib/provider-key";
+import { completeWithProvider, resolveKeyedProviderForModel, findKeyedProvider, openAiClientFor } from "../lib/provider-key";
 import { anthropic as anthropicIntegration } from "@workspace/integrations-anthropic-ai";
 import { openai as openaiReplitClient } from "@workspace/integrations-openai-ai-server";
 import { ai as geminiClient } from "@workspace/integrations-gemini-ai";
@@ -222,8 +222,9 @@ async function runExtractor(
   choice: ExtractorChoice,
   prompt: string,
 ): Promise<string> {
-  // The key saved on /keys for this provider's family wins over the env integration.
-  const keyedProvider = await findKeyedProvider(choice.provider);
+  // BYOK: any key whose discovery lists this model answers, whatever its
+  // provider name is; the model's family only decides the fallback.
+  const keyedProvider = await resolveKeyedProviderForModel(choice.model);
   if (keyedProvider) {
     return completeWithProvider(keyedProvider, {
       model: choice.model,
