@@ -944,6 +944,11 @@ function WelcomeScreen({
                     onClick={() => setModelMenuOpen((v) => !v)}
                     aria-haspopup="listbox"
                     aria-expanded={modelMenuOpen}
+                    aria-label={
+                      availableModels.length === 0
+                        ? "No key"
+                        : `${providerLabel(selectedModel.tag).toUpperCase()} ${selectedModel.shortLabel}`
+                    }
                     data-testid="button-model-picker"
                     className={cn(
                       "kg-focus flex min-h-[44px] items-center gap-2 rounded-[var(--kg-radius-sm)] border px-2.5 transition-colors",
