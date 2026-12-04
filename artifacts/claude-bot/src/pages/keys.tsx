@@ -274,7 +274,7 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
       setDraft("");
       setReveal(false);
       setEditing(false);
-      setTestState({ status: "idle" });
+      setTest({ status: "idle" });
       setAutoState(result.discovery.ok
         ? { status: "added", count: result.discovery.modelCount, added: result.discovery.added.length }
         : { status: "kept", detail: result.discovery.error ?? "Model list unavailable" });

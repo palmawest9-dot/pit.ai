@@ -436,7 +436,19 @@ async function probeProviderModels(row: typeof aiProviders.$inferSelect): Promis
     try {
       apiKey = decryptKey(row.apiKeyEncrypted);
     } catch {
-      apiKey = null;
+      // Probing without the key would test the anonymous `/models` answer and
+      // report it as if this key worked. Chat cannot use an unreadable key
+      // either, so the test says the same thing the send would.
+      return {
+        reachable: false,
+        status: undefined,
+        url: "",
+        models: [],
+        listed: 0,
+        ignored: [],
+        sources: [],
+        error: "The stored key cannot be read — save it again on this card.",
+      };
     }
   }
   return probeModelList({ providerName: row.providerName, baseUrl: row.baseUrl, apiKey });
