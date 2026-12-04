@@ -11,7 +11,7 @@ interface AuthFormProps {
   bare?: boolean;
 }
 
-function InputField({
+export function InputField({
   label,
   type,
   value,
