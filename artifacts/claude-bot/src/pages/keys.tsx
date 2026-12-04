@@ -1053,7 +1053,7 @@ export default function KeysPage() {
           <span className="kg-eyebrow hidden sm:inline">Pit · keyring</span>
           <a
             href="/admin2/providers"
-            className="kg-link kg-focus kg-mono inline-flex min-h-[44px] items-center text-[10px] uppercase tracking-[0.14em]"
+            className="kg-link kg-focus kg-mono inline-flex min-h-[44px] items-center text-[12px] uppercase tracking-[0.14em]"
           >
             All providers
           </a>
@@ -1072,18 +1072,18 @@ export default function KeysPage() {
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-[var(--kg-line)] py-3">
-          <p className="kg-mono flex items-center gap-2 text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+          <p className="kg-mono flex items-center gap-2 text-[12px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
             <Lock className="h-3 w-3" aria-hidden />
             AES-256-GCM at rest
           </p>
-          <p className="kg-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+          <p className="kg-mono text-[12px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
             {!me.isSuccess
               ? "Owner sign-in required"
               : providers.isSuccess
                 ? `${configuredCount}/${SLOTS.length} providers configured`
                 : "Reading keyring…"}
           </p>
-          <p className="kg-mono ml-auto text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+          <p className="kg-mono ml-auto text-[12px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
             never exposed to the browser
           </p>
         </div>
@@ -1191,7 +1191,7 @@ export default function KeysPage() {
         )}
 
         <footer className="mt-10 border-t border-[var(--kg-line)] pt-4">
-          <p className="kg-mono text-[10px] uppercase leading-relaxed tracking-[0.12em] text-[var(--kg-faint)]">
+          <p className="kg-mono text-[12px] uppercase leading-relaxed tracking-[0.12em] text-[var(--kg-faint)]">
             Pit never logs a key · rotate any time · pauses take effect on the next message
           </p>
         </footer>

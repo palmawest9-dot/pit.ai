@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, type FormEvent } from "react";
+import { useState, useRef, useEffect, useId, type FormEvent } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Sparkles, Loader2, Eye, EyeOff, AlertCircle, CheckCircle2, ArrowLeft } from "lucide-react";
 import { useAuth, type AuthUser } from "@/lib/auth-context";
@@ -37,10 +37,12 @@ function InputField({
   const isPw = type === "password";
   const inputType = isPw ? (showPw ? "text" : "password") : type;
 
+  const inputId = useId();
+
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between">
-        <label className="block text-xs font-medium text-white/50 tracking-wide uppercase">{label}</label>
+        <label htmlFor={inputId} className="block text-xs font-medium text-white/50 tracking-wide uppercase">{label}</label>
         {hint && <span className="text-[10px] text-white/30">{hint}</span>}
       </div>
       <div className="relative group">
@@ -50,6 +52,7 @@ function InputField({
           onChange={(e) => onChange(e.target.value)}
           disabled={disabled}
           autoComplete={autoComplete}
+          id={inputId}
           data-testid={testId}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
