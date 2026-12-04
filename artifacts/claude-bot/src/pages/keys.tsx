@@ -22,6 +22,7 @@ import { adminApi, type Provider } from "@/lib/admin-api";
 import { useAutoDiscoverModels, freeCount, modelKey } from "@/lib/provider-models";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+import { useAuthModal } from "@/lib/auth-modal-context";
 
 /**
  * Keyring — one masked key per provider.
@@ -1009,6 +1010,7 @@ function KeyCardSkeleton() {
 
 export default function KeysPage() {
   const [, setLocation] = useLocation();
+  const { requireAuth } = useAuthModal();
   const me = useQuery({
     queryKey: ["admin2", "me"],
     queryFn: adminApi.me,
@@ -1099,7 +1101,7 @@ export default function KeysPage() {
                 <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--kg-warn)]" aria-hidden />
                 <div className="space-y-2">
                   <h2 className="text-[15px] font-medium text-[var(--kg-text)]">
-                    {needsSignIn ? "Sign in to open the keyring" : "Owner access required"}
+                    {needsSignIn ? "The keyring is locked" : "Owner access required"}
                   </h2>
                   <p className="max-w-[52ch] text-[13px] leading-relaxed text-[var(--kg-muted)]">
                     {needsSignIn
@@ -1124,9 +1126,21 @@ export default function KeysPage() {
                   </ul>
                   <div className="flex flex-wrap gap-2 pt-1">
                     {needsSignIn && (
-                      <a href="/login" className="kg-btn kg-btn-primary kg-focus">
-                        Sign in
-                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requireAuth(
+                            () => {
+                              me.refetch();
+                              providers.refetch();
+                            },
+                            { intro: "Sign in with the workspace owner account to open the keyring." },
+                          )
+                        }
+                        className="kg-btn kg-btn-primary kg-focus"
+                      >
+                        Sign in to open the keyring
+                      </button>
                     )}
                     {forbidden && (
                       <button
