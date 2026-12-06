@@ -335,7 +335,7 @@ export function ModelPicker({
                       aria-selected={isActive}
                       onClick={() => onSelect(m.id)}
                       className={cn(
-                        "group relative flex min-h-[44px] w-full items-center gap-3 px-3 py-2 text-left transition-colors",
+                        "group relative flex min-h-[48px] w-full items-center gap-3 px-3 py-2.5 text-left transition-colors",
                         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--kg-accent-line)]",
                         isActive
                           ? "bg-[var(--kg-accent-soft)]"
@@ -376,7 +376,7 @@ export function ModelPicker({
                             </span>
                           )}
                         </span>
-                        <span className="mt-0.5 block truncate text-[11px] text-[var(--kg-muted)]">
+                        <span className="mt-1 block truncate text-[11px] leading-snug text-[var(--kg-muted)]">
                           {m.desc}
                         </span>
                       </span>

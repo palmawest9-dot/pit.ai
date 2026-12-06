@@ -231,24 +231,25 @@ textarea { resize: none; field-sizing: content; }
    One accent, calm near-black neutrals, two radii, two shadows.
    ───────────────────────────────────────────────────────────────────────── */
 :root {
-  --kg-bg: #0b0c0e;
-  --kg-bg-raise: #0e1013;
-  --kg-surface: #12151a;
-  --kg-surface-2: #171b21;
-  --kg-line: rgba(236, 238, 241, 0.08);
-  --kg-line-strong: rgba(236, 238, 241, 0.16);
-  --kg-glass-line: rgba(236, 238, 241, 0.14);
-  --kg-text: #eceef1;
-  --kg-muted: #939aa4;
-  --kg-faint: #7d848e;
-  --kg-accent: #6ee7a8;
-  --kg-accent-ink: #07130c;
-  --kg-accent-soft: rgba(110, 231, 168, 0.1);
-  --kg-accent-line: rgba(110, 231, 168, 0.38);
+  --kg-bg: #0b0b0d;
+  --kg-bg-raise: #101012;
+  --kg-surface: #161618;
+  --kg-surface-2: #1e1e21;
+  --kg-line: rgba(236, 236, 236, 0.08);
+  --kg-line-strong: rgba(236, 236, 236, 0.16);
+  --kg-glass-line: rgba(236, 236, 236, 0.14);
+  --kg-text: #ececec;
+  --kg-muted: #a1a1a6;
+  --kg-faint: #8b8b91;
+  --kg-accent: #c6f24e;
+  --kg-accent-hover: #d4f76e;
+  --kg-accent-ink: #0b0b0d;
+  --kg-accent-soft: rgba(198, 242, 78, 0.12);
+  --kg-accent-line: rgba(198, 242, 78, 0.42);
   --kg-danger: #f2777a;
   --kg-warn: #e8c478;
-  --kg-radius-sm: 6px;
-  --kg-radius: 10px;
+  --kg-radius-sm: 10px;
+  --kg-radius: 18px;
   --kg-shadow-2: 0 24px 60px -24px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
   --kg-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica,
     Arial, "Apple Color Emoji", "Segoe UI Emoji";
@@ -306,7 +307,7 @@ textarea { resize: none; field-sizing: content; }
   color: var(--kg-accent-ink);
   font-weight: 600;
 }
-.kg-btn-primary:hover { background: #86f0b8; border-color: #86f0b8; }
+.kg-btn-primary:hover { background: var(--kg-accent-hover); border-color: var(--kg-accent-hover); }
 .kg-btn-ghost { background: transparent; }
 
 .kg-field {
