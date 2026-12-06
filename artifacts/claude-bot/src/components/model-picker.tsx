@@ -56,6 +56,7 @@ export function ModelPicker({
   onSelect,
   onManageKeys,
   hiddenModels,
+  guestPreview = false,
 }: {
   models: readonly ModelOption[];
   currentModelId: string;
@@ -63,6 +64,12 @@ export function ModelPicker({
   onManageKeys?: () => void;
   /** Seeded models left out of the rail, with the reason to show. */
   hiddenModels?: readonly { id: string; reason: "no-key" | "not-listed"; provider?: string }[];
+  /**
+   * Signed out there is no key to consult — key metadata is per account and
+   * server-only — so the rail shows the seeded catalogue unfiltered. It says
+   * so, rather than passing that list off as the key's served models.
+   */
+  guestPreview?: boolean;
 }) {
   const [freeOnly, setFreeOnly] = useState(true);
   const gaps = useProviderGaps();
@@ -97,8 +104,11 @@ export function ModelPicker({
   }, [models, hidePaid]);
 
   return (
-    <div className="kg-glass w-full overflow-hidden rounded-xl">
-      <div className="flex items-center justify-between border-b border-[var(--kg-line)] px-3 py-1.5">
+    <div
+      className="kg-glass max-h-[min(52vh,460px)] w-full overflow-y-auto overscroll-contain rounded-xl"
+      data-testid="model-picker"
+    >
+      <div className="sticky top-0 z-20 flex items-center justify-between border-b border-[var(--kg-line)] bg-[var(--kg-surface)] px-3 py-1.5">
         <span className="kg-eyebrow">Model rail</span>
         {onManageKeys && (
           <button
@@ -111,6 +121,16 @@ export function ModelPicker({
           </button>
         )}
       </div>
+
+      {guestPreview && (
+        <p
+          data-testid="model-picker-guest-note"
+          className="border-b border-[var(--kg-line)] bg-[var(--kg-surface-2)] px-3 py-2 text-[11.5px] leading-relaxed text-[var(--kg-muted)]"
+        >
+          Signed out: this is the seeded catalogue, not your key&rsquo;s served list. After
+          you sign in, a model your key does not list is hidden here and the reason is named.
+        </p>
+      )}
 
       {models.length === 0 && (
         <div className="px-3 py-4" data-testid="model-picker-empty">
@@ -378,7 +398,10 @@ export function ModelPicker({
         })}
       </div>
 
-      <p className="border-t border-[var(--kg-line)] px-3 py-2 text-[10px] leading-relaxed text-[var(--kg-faint)]">
+      <p
+        data-testid="model-picker-footer"
+        className="sticky bottom-0 z-10 border-t border-[var(--kg-line)] bg-[var(--kg-surface)] px-3 py-2 text-[10px] leading-relaxed text-[var(--kg-faint)]"
+      >
         Keys stay on your server. Pick a model — the rail above the transcript
         always names what is answering.
       </p>

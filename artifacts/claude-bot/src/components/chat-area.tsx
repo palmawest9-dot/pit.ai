@@ -728,6 +728,15 @@ function WelcomeScreen({
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [signInPrompt, setSignInPrompt] = useState<{ content: string; model: string } | null>(null);
+  // Focusing or typing as a guest raises the same inline prompt, so the rule is
+  // visible before a send is attempted. Dismissing it keeps it quiet until the
+  // guest actually tries to send.
+  const [guestHint, setGuestHint] = useState(false);
+  const guestHintDismissed = useRef(false);
+  // The paperclip opens the native picker, which is invisible to a page check,
+  // so the click is also acknowledged on the page.
+  const [attachNotice, setAttachNotice] = useState<string | null>(null);
+  const attachNoticeTimer = useRef<number | null>(null);
   const availableModels = useAvailableModels(MODELS);
   const hiddenModels = useHiddenModels(MODELS);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -751,14 +760,25 @@ function WelcomeScreen({
     setWelcomeModel(availableModels[0].id);
   }, [availableModels, welcomeModel]);
 
+  // Escape closes the rail at every width and returns focus to its trigger —
+  // previously this only ran on mobile, so desktop had no keyboard dismissal.
   useEffect(() => {
-    if (!modelMenuOpen || !isMobile) return;
+    if (!modelMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setModelMenuOpen(false);
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setModelMenuOpen(false);
+      modelBtnRef.current?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [modelMenuOpen, isMobile]);
+  }, [modelMenuOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (attachNoticeTimer.current) window.clearTimeout(attachNoticeTimer.current);
+    };
+  }, []);
 
   // Pre-fill the input from a `?prompt=…` query param (e.g. the
   // "Send to Chat" button in the prompt library). We read it once on
@@ -812,11 +832,38 @@ function WelcomeScreen({
     return () => document.removeEventListener("mousedown", handler);
   }, [modelMenuOpen, isMobile]);
 
+  const raiseGuestHint = () => {
+    if (status !== "authenticated" && !guestHintDismissed.current) setGuestHint(true);
+  };
+
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInput(e.target.value);
+    raiseGuestHint();
     const el = e.target;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 160) + "px";
+  };
+
+  const announceAttach = (message: string) => {
+    setAttachNotice(message);
+    if (attachNoticeTimer.current) window.clearTimeout(attachNoticeTimer.current);
+    attachNoticeTimer.current = window.setTimeout(() => setAttachNotice(null), 6000);
+  };
+
+  const handleAttachClick = () => {
+    announceAttach(
+      status === "authenticated"
+        ? "File picker opened — choose a file to attach it to this message."
+        : "File picker opened — choose a file to attach it. Nothing is sent until you sign in."
+    );
+    raiseGuestHint();
+    fileInputRef.current?.click();
+  };
+
+  const dismissGuestPrompt = () => {
+    guestHintDismissed.current = true;
+    setGuestHint(false);
+    setSignInPrompt(null);
   };
 
   const clearAttachment = () => {
@@ -972,8 +1019,9 @@ function WelcomeScreen({
 
         {/* ── Composer ── */}
         <div className="relative w-full">
-          {/* Desktop: the rail drops beneath the composer, width-locked so it
-              never spans a wall of text. Mobile uses the sheet below. */}
+          {/* Desktop: the rail sits above the composer, width-locked so it never
+              spans a wall of text. It caps its own height and scrolls inside,
+              keeping its footer visible. Mobile uses the sheet below. */}
           {modelMenuOpen && !isMobile && (
             <div
               ref={dropdownRef}
@@ -982,6 +1030,7 @@ function WelcomeScreen({
               <ModelPicker
                 models={availableModels}
                 hiddenModels={hiddenModels}
+                guestPreview={status !== "authenticated"}
                 currentModelId={welcomeModel}
                 onSelect={(id) => {
                   setWelcomeModel(id);
@@ -1024,6 +1073,7 @@ function WelcomeScreen({
                 ref={textareaRef}
                 value={input}
                 onChange={handleInput}
+                onFocus={raiseGuestHint}
                 onKeyDown={handleKeyDown}
                 placeholder="Ask anything. Your key, your model."
                 rows={3}
@@ -1035,7 +1085,7 @@ function WelcomeScreen({
               <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={handleAttachClick}
                   aria-label="Attach a file"
                   className="kg-focus flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-muted)]"
                 >
@@ -1126,7 +1176,7 @@ function WelcomeScreen({
 
           {/* Signed-out sends prompt in place, without a modal: the composer,
               the draft and any attached file all stay usable underneath. */}
-          {signInPrompt && status !== "authenticated" && (
+          {(signInPrompt || guestHint) && status !== "authenticated" && (
             <div
               role="status"
               data-testid="inline-signin-prompt"
@@ -1137,20 +1187,34 @@ function WelcomeScreen({
               </span>
               <button
                 type="button"
-                onClick={signInAndSend}
+                onClick={
+                  signInPrompt
+                    ? signInAndSend
+                    : () => requireAuth(() => {}, { intro: "Sign in to send" })
+                }
                 className="kg-focus rounded-[var(--kg-radius-sm)] px-1 text-[12.5px] font-medium text-[var(--kg-accent)] underline-offset-4 hover:underline"
               >
                 Sign in
               </button>
               <button
                 type="button"
-                onClick={() => setSignInPrompt(null)}
+                onClick={dismissGuestPrompt}
                 aria-label="Dismiss sign-in prompt"
                 className="kg-focus ml-auto flex h-8 w-8 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
               >
                 ×
               </button>
             </div>
+          )}
+
+          {attachNotice && (
+            <p
+              role="status"
+              data-testid="attach-notice"
+              className="mt-2 text-[12px] leading-relaxed text-[var(--kg-muted)]"
+            >
+              {attachNotice}
+            </p>
           )}
         </div>
 
@@ -1221,6 +1285,7 @@ function WelcomeScreen({
               <ModelPicker
                 models={availableModels}
                 hiddenModels={hiddenModels}
+                guestPreview={status !== "authenticated"}
                 currentModelId={welcomeModel}
                 onSelect={(id) => {
                   setWelcomeModel(id);
