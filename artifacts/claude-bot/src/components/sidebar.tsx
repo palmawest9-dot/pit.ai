@@ -382,7 +382,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                     </div>
 
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] leading-tight" style={{ letterSpacing: "-0.005em" }} title={conv.title}>
+                      <p className="break-words line-clamp-2 text-[13px] leading-snug" style={{ letterSpacing: "-0.005em" }} title={conv.title}>
                         {conv.title}
                       </p>
                     </div>

@@ -396,15 +396,14 @@ export function ModelPicker({
             </section>
           );
         })}
+        <p
+          data-testid="model-picker-footer"
+          className="border-t border-[var(--kg-line)] px-3 py-2 text-[10px] leading-relaxed text-[var(--kg-faint)]"
+        >
+          Keys stay on your server. Pick a model — the rail above the transcript
+          always names what is answering.
+        </p>
       </div>
-
-      <p
-        data-testid="model-picker-footer"
-        className="shrink-0 border-t border-[var(--kg-line)] px-3 py-2 text-[10px] leading-relaxed text-[var(--kg-faint)]"
-      >
-        Keys stay on your server. Pick a model — the rail above the transcript
-        always names what is answering.
-      </p>
     </div>
   );
 }
