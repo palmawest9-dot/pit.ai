@@ -12,6 +12,7 @@ import {
   sessions,
   aiProviders,
   adminUsers,
+  appSettings,
   chatbotsConfig,
   conversations,
   messages,
@@ -153,7 +154,10 @@ before(async () => {
 
 after(async () => {
   if (providerId) await db.delete(aiProviders).where(eq(aiProviders.id, providerId));
-  for (const id of byokRowIds) await db.delete(aiProviders).where(eq(aiProviders.id, id));
+  for (const id of byokRowIds) {
+    await db.delete(appSettings).where(eq(appSettings.settingKey, `provider-probe:${id}`));
+    await db.delete(aiProviders).where(eq(aiProviders.id, id));
+  }
   for (const id of pollutedIds) await db.delete(aiProviders).where(eq(aiProviders.id, id));
   // Undo the BYOK tests' edits first; the router restore below then puts the
   // row back exactly as it was before this run.
@@ -711,6 +715,105 @@ test("a model with no key anywhere fails with the key to add, not silence", asyn
     await db.delete(messages).where(eq(messages.conversationId, conv.id));
     await db.delete(conversations).where(eq(conversations.id, conv.id));
     await db.delete(chatbotsConfig).where(eq(chatbotsConfig.slug, slug));
+  }
+});
+
+// ── Test Connection: an unreadable key is a failure, not an anonymous probe ──
+
+test("a stored key that cannot be decrypted fails the test instead of probing anonymously", async () => {
+  const upstream = await startMock({ status: 200, models: ["m"] });
+  const [row] = await db
+    .insert(aiProviders)
+    .values({
+      providerName: "mockundecryptable",
+      label: "Test unreadable key",
+      baseUrl: upstream.baseUrl,
+      defaultModel: "",
+      models: ["m"],
+      isActive: true,
+      // Written under a different encryption key than this process has.
+      apiKeyEncrypted: "v1:not-a-real-ciphertext:00",
+    })
+    .returning({ id: aiProviders.id });
+  pollutedIds.push(row.id);
+
+  try {
+    const res = await fetch(`${BASE}/api/admin2/providers/${row.id}/test`, {
+      method: "POST",
+      headers: { cookie: COOKIE },
+    });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { ok: boolean; models?: string[]; error?: string };
+    assert.equal(body.ok, false, "an unreadable key was reported as a working connection");
+    assert.match(String(body.error), /cannot be read/i);
+    assert.equal(upstream.requests.length, 0, "an unreadable key was still sent to the provider");
+  } finally {
+    await upstream.close();
+    await db.delete(aiProviders).where(eq(aiProviders.id, row.id));
+  }
+});
+
+// ── The picker offers a key's own list; that key must be the one that answers ──
+
+test("a model the key listed but nobody pressed Add for still routes to that key", async () => {
+  const gatewayModels = ["llama-3.3-70b-instruct"];
+  const [row] = await db
+    .insert(aiProviders)
+    .values({
+      providerName: "mockgateway",
+      label: "Test gateway",
+      baseUrl: "http://127.0.0.1:9/v1",
+      defaultModel: "",
+      // Nothing saved on the card: the picker offers the probe's list instead.
+      models: [],
+      isActive: true,
+      apiKeyEncrypted: encryptKey(`gateway-key-${crypto.randomBytes(6).toString("hex")}`),
+    })
+    .returning({ id: aiProviders.id });
+  byokRowIds.push(row.id);
+  await db.insert(appSettings).values({
+    settingKey: `provider-probe:${row.id}`,
+    settingValueJson: JSON.stringify({
+      at: new Date().toISOString(),
+      listed: gatewayModels.length,
+      usable: gatewayModels.length,
+      ignored: [],
+      ok: true,
+      status: 200,
+      models: gatewayModels,
+    }),
+  });
+
+  const resolved = await resolveKeyedProviderForModel(gatewayModels[0]);
+  try {
+    assert.ok(resolved, "a model the picker offers resolved to no key at all");
+    assert.equal(resolved.id, row.id, "the model went to a key that never listed it");
+  } finally {
+    await db.delete(appSettings).where(eq(appSettings.settingKey, `provider-probe:${row.id}`));
+    await db.delete(aiProviders).where(eq(aiProviders.id, row.id));
+  }
+});
+
+// ── The model rail is the owner's: a signed-in non-admin cannot read a key's list ──
+
+test("a signed-in account without an admin row cannot read the keyring or a key's models", async () => {
+  const [adminRow] = await db.select().from(adminUsers).where(eq(adminUsers.userId, ownerUserId));
+  assert.ok(adminRow, "the test owner has no admin row");
+  await db.update(adminUsers).set({ isActive: false }).where(eq(adminUsers.id, adminRow.id));
+  try {
+    for (const path of ["/api/admin2/providers", "/api/admin2/providers/models"]) {
+      const res = await fetch(`${BASE}${path}`, { headers: { cookie: COOKIE } });
+      assert.equal(res.status, 403, `${path} was served to a signed-in account with no admin row`);
+      const body = (await res.json()) as { error?: string };
+      assert.match(String(body.error), /Admin access required/);
+    }
+    const anonymous = await fetch(`${BASE}/api/admin2/providers/models`);
+    assert.equal(anonymous.status, 401, "the model feed was served without a session");
+  } finally {
+    await db
+      .update(adminUsers)
+      .set({ isActive: adminRow.isActive })
+      .where(eq(adminUsers.id, adminRow.id));
   }
 });
 

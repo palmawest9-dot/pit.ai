@@ -22,6 +22,7 @@ import { adminApi, type Provider } from "@/lib/admin-api";
 import { useAutoDiscoverModels, freeCount, modelKey } from "@/lib/provider-models";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
+import { useAuthModal } from "@/lib/auth-modal-context";
 
 /**
  * Keyring — one masked key per provider.
@@ -274,7 +275,7 @@ function ProviderKeyCard({ slot, provider }: { slot: KeySlot; provider?: Provide
       setDraft("");
       setReveal(false);
       setEditing(false);
-      setTestState({ status: "idle" });
+      setTest({ status: "idle" });
       setAutoState(result.discovery.ok
         ? { status: "added", count: result.discovery.modelCount, added: result.discovery.added.length }
         : { status: "kept", detail: result.discovery.error ?? "Model list unavailable" });
@@ -1009,6 +1010,7 @@ function KeyCardSkeleton() {
 
 export default function KeysPage() {
   const [, setLocation] = useLocation();
+  const { requireAuth } = useAuthModal();
   const me = useQuery({
     queryKey: ["admin2", "me"],
     queryFn: adminApi.me,
@@ -1051,7 +1053,7 @@ export default function KeysPage() {
           <span className="kg-eyebrow hidden sm:inline">Pit · keyring</span>
           <a
             href="/admin2/providers"
-            className="kg-link kg-focus kg-mono inline-flex min-h-[44px] items-center text-[10px] uppercase tracking-[0.14em]"
+            className="kg-link kg-focus kg-mono inline-flex min-h-[44px] items-center text-[12px] uppercase tracking-[0.14em]"
           >
             All providers
           </a>
@@ -1070,18 +1072,18 @@ export default function KeysPage() {
         </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-[var(--kg-line)] py-3">
-          <p className="kg-mono flex items-center gap-2 text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+          <p className="kg-mono flex items-center gap-2 text-[12px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
             <Lock className="h-3 w-3" aria-hidden />
             AES-256-GCM at rest
           </p>
-          <p className="kg-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+          <p className="kg-mono text-[12px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
             {!me.isSuccess
               ? "Owner sign-in required"
               : providers.isSuccess
                 ? `${configuredCount}/${SLOTS.length} providers configured`
                 : "Reading keyring…"}
           </p>
-          <p className="kg-mono ml-auto text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+          <p className="kg-mono ml-auto text-[12px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
             never exposed to the browser
           </p>
         </div>
@@ -1099,7 +1101,7 @@ export default function KeysPage() {
                 <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[var(--kg-warn)]" aria-hidden />
                 <div className="space-y-2">
                   <h2 className="text-[15px] font-medium text-[var(--kg-text)]">
-                    {needsSignIn ? "Sign in to open the keyring" : "Owner access required"}
+                    {needsSignIn ? "The keyring is locked" : "Owner access required"}
                   </h2>
                   <p className="max-w-[52ch] text-[13px] leading-relaxed text-[var(--kg-muted)]">
                     {needsSignIn
@@ -1124,9 +1126,21 @@ export default function KeysPage() {
                   </ul>
                   <div className="flex flex-wrap gap-2 pt-1">
                     {needsSignIn && (
-                      <a href="/login" className="kg-btn kg-btn-primary kg-focus">
-                        Sign in
-                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requireAuth(
+                            () => {
+                              me.refetch();
+                              providers.refetch();
+                            },
+                            { intro: "Sign in with the workspace owner account to open the keyring." },
+                          )
+                        }
+                        className="kg-btn kg-btn-primary kg-focus"
+                      >
+                        Sign in to open the keyring
+                      </button>
                     )}
                     {forbidden && (
                       <button
@@ -1177,7 +1191,7 @@ export default function KeysPage() {
         )}
 
         <footer className="mt-10 border-t border-[var(--kg-line)] pt-4">
-          <p className="kg-mono text-[10px] uppercase leading-relaxed tracking-[0.12em] text-[var(--kg-faint)]">
+          <p className="kg-mono text-[12px] uppercase leading-relaxed tracking-[0.12em] text-[var(--kg-faint)]">
             Pit never logs a key · rotate any time · pauses take effect on the next message
           </p>
         </footer>

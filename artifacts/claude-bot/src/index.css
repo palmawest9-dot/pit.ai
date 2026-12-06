@@ -264,7 +264,7 @@ textarea { resize: none; field-sizing: content; }
 .kg-mono { font-family: var(--kg-mono); font-feature-settings: "tnum" 1; }
 .kg-eyebrow {
   font-family: var(--kg-mono);
-  font-size: 10px;
+  font-size: 12px;
   letter-spacing: 0.18em;
   text-transform: uppercase;
   color: var(--kg-faint);

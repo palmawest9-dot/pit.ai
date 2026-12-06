@@ -45,6 +45,18 @@ import { useToast } from "@/hooks/use-toast";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAuthModal } from "@/lib/auth-modal-context";
 import { useAuth } from "@/lib/auth-context";
+import {
+  AssistantRuntimeProvider,
+  ComposerPrimitive,
+  MessagePrimitive,
+  ThreadPrimitive,
+  useAui,
+  useAuiState,
+  useExternalStoreRuntime,
+  type AppendMessage,
+  type ThreadMessageLike,
+} from "@assistant-ui/react";
+import { stashPendingAttachment, takePendingAttachment } from "@/lib/pending-attachment";
 
 const MODELS = [
   {
@@ -635,9 +647,47 @@ function ModelRows({
   );
 }
 
+// The assistant-ui composer owns the text; this button only decides whether the
+// thread may accept it, and keeps attachment-only sends working.
+function ComposerSendButton({
+  hasAttachment,
+  disabled,
+  onAttachmentOnly,
+}: {
+  hasAttachment: boolean;
+  disabled: boolean;
+  onAttachmentOnly: () => void;
+}) {
+  const aui = useAui();
+  const text = useAuiState((s) => s.composer.text ?? "");
+  const canSend = !disabled && (text.trim().length > 0 || hasAttachment);
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        if (text.trim()) aui.composer.send();
+        else onAttachmentOnly();
+      }}
+      disabled={!canSend}
+      data-testid="button-send"
+      aria-label="Send message"
+      className={cn(
+        "kg-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] transition-[background,transform] duration-150 active:translate-y-px disabled:cursor-not-allowed",
+        canSend
+          ? "bg-[var(--kg-accent)] text-[var(--kg-accent-ink)] hover:bg-[#86f0b8]"
+          : "border border-[var(--kg-line)] text-[var(--kg-faint)] opacity-50"
+      )}
+    >
+      <Send className="h-4 w-4" />
+    </button>
+  );
+}
+
 // ── Welcome screen ────────────────────────────────────────────────────────────
 
 const GUEST_DRAFT_KEY = "pit_guest_draft";
+const STREAMING_MESSAGE_ID = "pit-streaming";
 
 function WelcomeScreen({
   onOpenSidebar,
@@ -673,9 +723,15 @@ function WelcomeScreen({
     return lastUsedModel() ?? DEFAULT_MODEL.id;
   });
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  // The guest composer stays usable while signed out: attaching a file never
+  // opens a modal, and a send only raises a dismissible inline sign-in prompt.
+  const [attachedFile, setAttachedFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [signInPrompt, setSignInPrompt] = useState<{ content: string; model: string } | null>(null);
   const availableModels = useAvailableModels(MODELS);
   const hiddenModels = useHiddenModels(MODELS);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const modelBtnRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const queryClient = useQueryClient();
@@ -763,10 +819,25 @@ function WelcomeScreen({
     el.style.height = Math.min(el.scrollHeight, 160) + "px";
   };
 
-  const sendNow = (content: string, model: string) => {
+  const clearAttachment = () => {
+    setAttachedFile(null);
+    setPreviewUrl(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] ?? null;
+    if (!file) return;
+    setAttachedFile(file);
+    setPreviewUrl(file.type.startsWith("image/") ? URL.createObjectURL(file) : null);
+    setSignInPrompt(null);
+  };
+
+  const sendNow = (content: string, model: string, file: File | null = null) => {
     rememberModel(model);
+    stashPendingAttachment(file);
     createConversation.mutate(
-      { data: { title: content.slice(0, 60) } },
+      { data: { title: (content || file?.name || "New chat").slice(0, 60) } },
       {
         onSuccess: (conv) => {
           // Only clear the guest draft and write the pending handoff after
@@ -785,22 +856,31 @@ function WelcomeScreen({
   };
 
   const handleSend = () => {
-    if (!input.trim() || createConversation.isPending) return;
+    if ((!input.trim() && !attachedFile) || createConversation.isPending) return;
     const content = input.trim();
     // Send the model the composer is actually showing: the carried-over last
     // model may have been dropped when its key went away.
     const model = selectedModel.id;
 
     if (status !== "authenticated") {
-      // Persist the draft so it's still here after the user signs in.
+      // Persist the draft so it's still here after the user signs in, and show
+      // an inline prompt instead of taking over the screen with a modal.
       sessionStorage.setItem(GUEST_DRAFT_KEY, JSON.stringify({ content, model }));
-      requireAuth(() => sendNow(content, model), {
-        intro: "Sign in to send your first message",
-      });
+      setSignInPrompt({ content, model });
       return;
     }
 
-    sendNow(content, model);
+    sendNow(content, model, attachedFile);
+    clearAttachment();
+  };
+
+  const signInAndSend = () => {
+    const draft = signInPrompt;
+    if (!draft) return;
+    setSignInPrompt(null);
+    requireAuth(() => sendNow(draft.content, draft.model, attachedFile), {
+      intro: "Sign in to send your first message",
+    });
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -915,6 +995,31 @@ function WelcomeScreen({
 
           <div className="group/composer relative w-full">
             <div className="overflow-hidden rounded-[var(--kg-radius)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface)] shadow-[0_1px_0_rgba(255,255,255,0.04)_inset] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--kg-accent-line)] focus-within:shadow-[0_0_0_3px_var(--kg-accent-soft)]">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp,.pdf,.txt,.md,.csv,.json,.yaml,.yml,.xml,.ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.cpp,.h,.cs,.php,.rb,.sh,.sql"
+                className="hidden"
+                onChange={handleFileChange}
+              />
+              {attachedFile && (
+                <div className="mx-4 mt-3 flex w-fit max-w-[240px] items-center gap-2 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)] px-2 py-1.5">
+                  {previewUrl ? (
+                    <img src={previewUrl} alt="" className="h-7 w-7 shrink-0 rounded object-cover" />
+                  ) : (
+                    <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--kg-muted)]" aria-hidden />
+                  )}
+                  <span className="truncate text-[12px] text-[var(--kg-muted)]">{attachedFile.name}</span>
+                  <button
+                    type="button"
+                    onClick={clearAttachment}
+                    aria-label="Remove attachment"
+                    className="ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--kg-faint)] transition-colors hover:text-[var(--kg-text)]"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
               <textarea
                 ref={textareaRef}
                 value={input}
@@ -930,6 +1035,7 @@ function WelcomeScreen({
               <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
                 <button
                   type="button"
+                  onClick={() => fileInputRef.current?.click()}
                   aria-label="Attach a file"
                   className="kg-focus flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-muted)]"
                 >
@@ -944,6 +1050,11 @@ function WelcomeScreen({
                     onClick={() => setModelMenuOpen((v) => !v)}
                     aria-haspopup="listbox"
                     aria-expanded={modelMenuOpen}
+                    aria-label={
+                      availableModels.length === 0
+                        ? "No key"
+                        : `${providerLabel(selectedModel.tag).toUpperCase()} ${selectedModel.shortLabel}`
+                    }
                     data-testid="button-model-picker"
                     className={cn(
                       "kg-focus flex min-h-[44px] items-center gap-2 rounded-[var(--kg-radius-sm)] border px-2.5 transition-colors",
@@ -985,7 +1096,7 @@ function WelcomeScreen({
                     />
                   </button>
 
-                  {input.trim() ? (
+                  {input.trim() || attachedFile ? (
                     <button
                       onClick={handleSend}
                       disabled={createConversation.isPending}
@@ -1012,6 +1123,35 @@ function WelcomeScreen({
               </div>
             </div>
           </div>
+
+          {/* Signed-out sends prompt in place, without a modal: the composer,
+              the draft and any attached file all stay usable underneath. */}
+          {signInPrompt && status !== "authenticated" && (
+            <div
+              role="status"
+              data-testid="inline-signin-prompt"
+              className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface)] px-3 py-2"
+            >
+              <span className="text-[12.5px] text-[var(--kg-muted)]">
+                Sign in to send. Your draft and attachment are kept.
+              </span>
+              <button
+                type="button"
+                onClick={signInAndSend}
+                className="kg-focus rounded-[var(--kg-radius-sm)] px-1 text-[12.5px] font-medium text-[var(--kg-accent)] underline-offset-4 hover:underline"
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => setSignInPrompt(null)}
+                aria-label="Dismiss sign-in prompt"
+                className="kg-focus ml-auto flex h-8 w-8 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
+              >
+                ×
+              </button>
+            </div>
+          )}
         </div>
 
         {/* ── Suggestions + keyring footer ── */}
@@ -1110,7 +1250,6 @@ interface ChatAreaProps {
 }
 
 export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: ChatAreaProps) {
-  const [input, setInput] = useState("");
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [titleOpen, setTitleOpen] = useState(true);
   const availableModels = useAvailableModels(MODELS);
@@ -1329,34 +1468,7 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
     }
   };
 
-  const handleSend = () => {
-    const hasContent = input.trim() || attachedFile;
-    const thisConvStreaming = isStreaming && streamingForConvId === conversationId;
-    if (!hasContent || thisConvStreaming || !conversationId) return;
-    // This chat's key lists no model of its brand: the model switch is in
-    // flight, so a send here would only reach a 400.
-    if (modelUnroutable) return;
-    const content = input;
-    const file = attachedFile;
-    setInput("");
-    if (textareaRef.current) textareaRef.current.style.height = "auto";
-    clearAttachment();
-    sendMessage(content, file);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
-    }
-  };
-
-  const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setInput(e.target.value);
-    const el = e.target;
-    el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 160) + "px";
-  };
+  const thisConvStreaming = isStreaming && streamingForConvId === conversationId;
 
   const handleModelChange = (model: string) => {
     if (!conversationId) return;
@@ -1408,6 +1520,20 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
     ? `${providerGap.label} holds a key, but that key lists ${providerGap.listed} model${providerGap.listed === 1 ? "" : "s"} and none of them is a ${currentModel.label} model. Fix the key or its base URL on the Keys screen.`
     : "No API key is configured for this provider — add one on the Keys screen";
 
+  // One entry point for the assistant-ui composer: its runtime hands us the
+  // text, and the guards that were on the old textarea stay here.
+  const sendFromComposer = useCallback(
+    (rawContent: string) => {
+      const content = rawContent.trim();
+      if ((!content && !attachedFile) || thisConvStreaming || !conversationId) return;
+      if (modelUnroutable) return;
+      const file = attachedFile;
+      clearAttachment();
+      sendMessage(content, file);
+    },
+    [attachedFile, thisConvStreaming, conversationId, modelUnroutable, sendMessage]
+  );
+
   // A chat stored on a model its key cannot route would send into a 400 every
   // time. Move it to a model that can answer, and say so — once per chat.
   const gapSwitchedRef = useRef<number | null>(null);
@@ -1436,6 +1562,50 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
       }
     );
   }, [conversationId, modelUnroutable, availableModels, currentModel.label, updateConversation, queryClient]);
+
+  // ── assistant-ui thread ──
+  // The server remains the source of truth: its rows become assistant-ui
+  // messages, and the live reply arrives as one synthetic running message.
+  const threadMessages = useMemo<ThreadMessageLike[]>(() => {
+    type Part = { type: "text"; text: string } | { type: "image"; image: string };
+    const list: ThreadMessageLike[] = (messages ?? []).map((m) => {
+      const content: Part[] = [];
+      if (m.imageData) content.push({ type: "image", image: m.imageData });
+      if (m.content) content.push({ type: "text", text: m.content });
+      return {
+        id: String(m.id),
+        role: m.role === "user" ? "user" : "assistant",
+        content,
+        createdAt: new Date(m.createdAt),
+      };
+    });
+    if (thisConvStreaming) {
+      list.push({
+        id: STREAMING_MESSAGE_ID,
+        role: "assistant",
+        content: streamedContent ? [{ type: "text", text: streamedContent }] : [],
+        createdAt: new Date(),
+      });
+    }
+    return list;
+  }, [messages, thisConvStreaming, streamedContent]);
+
+  const assistantRuntime = useExternalStoreRuntime<ThreadMessageLike>({
+    messages: threadMessages,
+    convertMessage: (message) => message,
+    isRunning: thisConvStreaming,
+    isSendDisabled: !conversationId || modelUnroutable,
+    onNew: async (message: AppendMessage) => {
+      const text = message.content
+        .filter((part) => part.type === "text")
+        .map((part) => (part.type === "text" ? part.text : ""))
+        .join("");
+      sendFromComposer(text);
+    },
+    onCancel: async () => {
+      stopStreaming();
+    },
+  });
 
   // ── Welcome / no conversation ──
   if (!conversationId) {
@@ -1620,104 +1790,108 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
           className="h-full overflow-y-auto px-4 py-6"
         >
           <div className="mx-auto max-w-2xl space-y-4">
-            {messages?.length === 0 && !isStreaming ? (
-              <div className="flex h-48 flex-col items-center justify-center gap-3 text-center">
-                <span className="kg-mono flex h-8 w-8 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] text-[11px] text-[var(--kg-faint)]">
-                  P
-                </span>
-                <p className="text-[13px] text-[var(--kg-muted)]">
-                  Send a message to start the transcript.
-                </p>
-              </div>
-            ) : (
-              messages?.map((msg, idx) => (
-                <div
-                  key={msg.id}
-                  className={cn(
-                    "msg-enter flex gap-3",
-                    msg.role === "user" ? "justify-end" : "justify-start"
-                  )}
-                  style={{ animationDelay: `${Math.min(idx * 0.02, 0.15)}s` }}
-                >
-                  {msg.role === "assistant" && (
-                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]">
-                      <span className="kg-mono text-[10px] font-semibold text-[var(--kg-accent)]">
-                        P
-                      </span>
-                    </div>
-                  )}
-                  <div className={cn("flex max-w-[88%] flex-col", msg.role === "user" && "items-end")}>
-                    <div
-                      className={cn(
-                        "px-4 py-3 text-[var(--kg-text)]",
-                        msg.role === "user"
-                          ? "rounded-[var(--kg-radius)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)]"
-                          : "rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)]"
-                      )}
-                    >
-                      {msg.imageData && msg.imageMimeType?.startsWith("image/") && (
-                        <img
-                          src={
-                            msg.imageData.startsWith("blob:") || msg.imageData.startsWith("data:")
-                              ? msg.imageData
-                              : `data:${msg.imageMimeType};base64,${msg.imageData}`
-                          }
-                          alt="Attached image"
-                          className="mb-2 max-w-full rounded-md"
-                          style={{ maxHeight: 260, objectFit: "contain" }}
-                        />
-                      )}
-                      {(msg.content && msg.content !== "[photo]") && (
-                        <MessageContent content={msg.content} />
-                      )}
-                      {msg.role === "assistant" && msg.stopped && (
-                        <div
-                          className="kg-mono mt-2 inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)]"
-                          data-testid={`stopped-indicator-${msg.id}`}
-                          title="You stopped this reply before it finished"
-                        >
-                          <CircleStop className="h-3 w-3" />
-                          <span>Stopped by you</span>
-                        </div>
-                      )}
-                    </div>
-                    {/* Action bar for completed assistant messages */}
-                    {msg.role === "assistant" && msg.content && !isStreaming && (
-                      <MessageActionBar
-                        content={msg.content}
-                        messageId={msg.id}
-                        onRegenerate={handleRegenerate}
-                        onSaveAsPrompt={handleSaveAsPrompt}
-                        disabled={isStreaming}
-                      />
-                    )}
-                  </div>
-                  {msg.role === "user" && <div className="w-7 shrink-0" />}
-                </div>
-              ))
-            )}
-
-            {/* Streaming bubble — only shown for the conversation that owns the active stream */}
-            {isStreaming && streamingForConvId === conversationId && (
-              <div className="msg-enter flex justify-start gap-3">
-                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]">
-                  <span className="kg-live kg-mono text-[10px] font-semibold text-[var(--kg-accent)]">
+            {/* The transcript is an assistant-ui thread: the same server rows
+                render as thread messages, and the live reply is one running
+                message appended by the external-store runtime. */}
+            <AssistantRuntimeProvider runtime={assistantRuntime}>
+              {threadMessages.length === 0 ? (
+                <div className="flex h-48 flex-col items-center justify-center gap-3 text-center">
+                  <span className="kg-mono flex h-8 w-8 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] text-[11px] text-[var(--kg-faint)]">
                     P
                   </span>
+                  <p className="text-[13px] text-[var(--kg-muted)]">
+                    Send a message to start the transcript.
+                  </p>
                 </div>
-                <div className="max-w-[88%] rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)] px-4 py-3 text-[var(--kg-text)]">
-                  {streamedContent ? (
-                    <MessageContent content={streamedContent} />
-                  ) : (
-                    <div className="flex items-center gap-1.5 py-1">
-                      <div className="typing-dot" />
-                      <div className="typing-dot" />
-                      <div className="typing-dot" />
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}            {/* The chat's model cannot be routed: say why in words a phone
+              ) : (
+                <ThreadPrimitive.Root className="contents">
+                  <ThreadPrimitive.Messages>
+                    {({ message }) => {
+                      const streamingRow = message.id === STREAMING_MESSAGE_ID;
+                      const original = messages?.find((m) => String(m.id) === message.id) ?? null;
+                      const isUser = message.role === "user";
+                      return (
+                        <MessagePrimitive.Root
+                          className={cn("msg-enter flex gap-3", isUser ? "justify-end" : "justify-start")}
+                          data-testid={`thread-message-${message.id}`}
+                        >
+                          {!isUser && (
+                            <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]">
+                              <span
+                                className={cn(
+                                  "kg-mono text-[10px] font-semibold text-[var(--kg-accent)]",
+                                  streamingRow && "kg-live"
+                                )}
+                              >
+                                P
+                              </span>
+                            </div>
+                          )}
+                          <div className={cn("flex max-w-[88%] min-w-0 flex-col", isUser && "items-end")}>
+                            <div
+                              className={cn(
+                                "max-w-full px-4 py-3 text-[var(--kg-text)]",
+                                isUser
+                                  ? "rounded-[var(--kg-radius)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)]"
+                                  : "rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)]"
+                              )}
+                            >
+                              {streamingRow && message.content.length === 0 ? (
+                                <div className="flex items-center gap-1.5 py-1">
+                                  <div className="typing-dot" />
+                                  <div className="typing-dot" />
+                                  <div className="typing-dot" />
+                                </div>
+                              ) : (
+                                <MessagePrimitive.Parts
+                                  components={{
+                                    Text: ({ text }) =>
+                                      !isUser && text === "[photo]" ? null : <MessageContent content={text} />,
+                                    Image: ({ image }) => (
+                                      <img
+                                        src={
+                                          image.startsWith("blob:") || image.startsWith("data:")
+                                            ? image
+                                            : `data:${original?.imageMimeType ?? "image/png"};base64,${image}`
+                                        }
+                                        alt="Attached image"
+                                        className="mb-2 max-w-full rounded-md"
+                                        style={{ maxHeight: 260, objectFit: "contain" }}
+                                      />
+                                    ),
+                                  }}
+                                />
+                              )}
+                              {!isUser && original?.stopped && (
+                                <div
+                                  className="kg-mono mt-2 inline-flex items-center gap-1.5 text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)]"
+                                  data-testid={`stopped-indicator-${message.id}`}
+                                  title="You stopped this reply before it finished"
+                                >
+                                  <CircleStop className="h-3 w-3" />
+                                  <span>Stopped by you</span>
+                                </div>
+                              )}
+                            </div>
+                            {!isUser && original?.content && !thisConvStreaming && (
+                              <MessageActionBar
+                                content={original.content}
+                                messageId={original.id}
+                                onRegenerate={handleRegenerate}
+                                onSaveAsPrompt={handleSaveAsPrompt}
+                                disabled={thisConvStreaming}
+                              />
+                            )}
+                          </div>
+                          {isUser && <div className="w-7 shrink-0" />}
+                        </MessagePrimitive.Root>
+                      );
+                    }}
+                  </ThreadPrimitive.Messages>
+                </ThreadPrimitive.Root>
+              )}
+            </AssistantRuntimeProvider>
+            {/* The chat's model cannot be routed: say why in words a phone
                 shows too, instead of only a header chip hidden below sm. */}
             {modelUnroutable && (
               <div
@@ -1800,94 +1974,78 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
         }}
       >
         <div className="mx-auto w-full max-w-2xl">
-          <div
-            className={cn(
-              "flex w-full items-end gap-2 rounded-[var(--kg-radius)] border bg-[var(--kg-surface)] px-2.5 py-2 transition-[border-color,box-shadow] duration-150",
-              isDraggingOver
-                ? "border-[var(--kg-accent-line)]"
-                : "border-[var(--kg-line-strong)] focus-within:border-[var(--kg-accent-line)] focus-within:shadow-[0_0_0_3px_var(--kg-accent-soft)]"
-            )}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/jpeg,image/png,image/gif,image/webp,.pdf,.txt,.md,.csv,.json,.yaml,.yml,.xml,.ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.cpp,.h,.cs,.php,.rb,.sh,.sql"
-              className="hidden"
-              onChange={handleFileChange}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title="Attach image or file"
-              aria-label="Attach image or file"
-              className="kg-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-muted)]"
+          <AssistantRuntimeProvider runtime={assistantRuntime}>
+            <ComposerPrimitive.Root
+              className={cn(
+                "flex w-full items-end gap-2 rounded-[var(--kg-radius)] border bg-[var(--kg-surface)] px-2.5 py-2 transition-[border-color,box-shadow] duration-150",
+                isDraggingOver
+                  ? "border-[var(--kg-accent-line)]"
+                  : "border-[var(--kg-line-strong)] focus-within:border-[var(--kg-accent-line)] focus-within:shadow-[0_0_0_3px_var(--kg-accent-soft)]"
+              )}
             >
-              <Paperclip className="h-4 w-4" />
-            </button>
-
-            {attachedFile && (
-              <div className="flex max-w-[140px] shrink-0 items-center gap-1.5 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)] px-2 py-1">
-                {previewUrl ? (
-                  <img src={previewUrl} alt="" className="h-7 w-7 shrink-0 rounded object-cover" />
-                ) : (
-                  <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--kg-muted)]" />
-                )}
-                <span className="truncate text-[11px] text-[var(--kg-muted)]">{attachedFile.name}</span>
-                <button
-                  type="button"
-                  onClick={clearAttachment}
-                  className="ml-auto shrink-0 text-[var(--kg-faint)] transition-colors hover:text-[var(--kg-text)]"
-                  aria-label="Remove attachment"
-                >
-                  ×
-                </button>
-              </div>
-            )}
-
-            <textarea
-              ref={textareaRef}
-              value={input}
-              onChange={handleInput}
-              onKeyDown={handleKeyDown}
-              placeholder="Message Pit…"
-              rows={1}
-              data-testid="input-message"
-              aria-label="Message Pit"
-              className="max-h-40 min-h-[24px] min-w-0 flex-1 resize-none bg-transparent text-sm leading-relaxed text-[var(--kg-text)] outline-none placeholder:text-[var(--kg-faint)]"
-              style={{
-                resize: "none",
-                fieldSizing: "content" as React.CSSProperties["fieldSizing"],
-              }}
-            />
-
-            {isStreaming && streamingForConvId === conversationId ? (
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/gif,image/webp,.pdf,.txt,.md,.csv,.json,.yaml,.yml,.xml,.ts,.tsx,.js,.jsx,.py,.rs,.go,.java,.c,.cpp,.h,.cs,.php,.rb,.sh,.sql"
+                className="hidden"
+                onChange={handleFileChange}
+              />
               <button
                 type="button"
-                onClick={stopStreaming}
-                data-testid="button-stop"
-                aria-label="Stop generating"
-                title="Stop generating"
-                className="kg-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)] transition-transform active:translate-y-px"
+                onClick={() => fileInputRef.current?.click()}
+                title="Attach image or file"
+                aria-label="Attach image or file"
+                className="kg-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-muted)]"
               >
-                <Square className="h-3.5 w-3.5 fill-[var(--kg-accent)] text-[var(--kg-accent)]" />
+                <Paperclip className="h-4 w-4" />
               </button>
-            ) : (
-              <button
-                onClick={handleSend}
-                disabled={!input.trim() && !attachedFile}
-                data-testid="button-send"
-                aria-label="Send message"
-                className={cn(
-                  "kg-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] transition-[background,transform] duration-150 active:translate-y-px disabled:cursor-not-allowed",
-                  input.trim() || attachedFile
-                    ? "bg-[var(--kg-accent)] text-[var(--kg-accent-ink)] hover:bg-[#86f0b8]"
-                    : "border border-[var(--kg-line)] text-[var(--kg-faint)] opacity-50"
-                )}
-              >
-                <Send className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+
+              {attachedFile && (
+                <div className="flex max-w-[140px] shrink-0 items-center gap-1.5 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)] px-2 py-1">
+                  {previewUrl ? (
+                    <img src={previewUrl} alt="" className="h-7 w-7 shrink-0 rounded object-cover" />
+                  ) : (
+                    <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--kg-muted)]" />
+                  )}
+                  <span className="truncate text-[11px] text-[var(--kg-muted)]">{attachedFile.name}</span>
+                  <button
+                    type="button"
+                    onClick={clearAttachment}
+                    className="ml-auto shrink-0 text-[var(--kg-faint)] transition-colors hover:text-[var(--kg-text)]"
+                    aria-label="Remove attachment"
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+
+              <ComposerPrimitive.Input
+                placeholder="Message Pit…"
+                minRows={1}
+                maxRows={8}
+                data-testid="input-message"
+                aria-label="Message Pit"
+                className="max-h-40 min-h-[24px] min-w-0 flex-1 resize-none bg-transparent text-sm leading-relaxed text-[var(--kg-text)] outline-none placeholder:text-[var(--kg-faint)]"
+              />
+
+              {isStreaming && streamingForConvId === conversationId ? (
+                <ComposerPrimitive.Cancel
+                  data-testid="button-stop"
+                  aria-label="Stop generating"
+                  title="Stop generating"
+                  className="kg-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)] transition-transform active:translate-y-px"
+                >
+                  <Square className="h-3.5 w-3.5 fill-[var(--kg-accent)] text-[var(--kg-accent)]" />
+                </ComposerPrimitive.Cancel>
+              ) : (
+                <ComposerSendButton
+                  hasAttachment={Boolean(attachedFile)}
+                  disabled={!conversationId || modelUnroutable}
+                  onAttachmentOnly={() => sendFromComposer("")}
+                />
+              )}
+            </ComposerPrimitive.Root>
+          </AssistantRuntimeProvider>
           <p className="kg-mono mt-2 text-center text-[9.5px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
             Pit can make mistakes · Keys stay on your server
           </p>

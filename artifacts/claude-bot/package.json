@@ -75,6 +75,7 @@
     "zod": "catalog:"
   },
   "dependencies": {
+    "@assistant-ui/react": "0.15.38",
     "shiki": "^4.0.2"
   }
 }

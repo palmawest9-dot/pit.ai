@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { db, aiProviders } from "@workspace/db";
 import { decryptKey } from "./crypto.js";
+import { servingIndex } from "./model-availability.js";
 import { normalizeProviderBaseUrl } from "./provider-url.js";
 
 /**
@@ -145,15 +146,29 @@ export async function findKeyedProvider(providerName: ProviderFamily): Promise<K
  * its provider name. The model's family is only a fallback for ids that no
  * stored model list has caught up with yet. There is no provider allow-list:
  * any active row holding a key can serve any model it discovered.
+ *
+ * The listing the key's own endpoint returned is checked before the saved
+ * `models` column: the chat picker offers exactly that list, so a model the
+ * owner picked must route to the key that listed it even when they have not
+ * pressed "Add" yet. Without this, such an id fell through to the family
+ * fallback and could land on a different key — or on none, while the picker
+ * was still offering it.
  */
 export async function resolveKeyedProviderForModel(model: string): Promise<KeyedProvider | null> {
   const wanted = model.trim();
-  const rows = await listKeyedProviders();
+  const key = modelKey(wanted);
+
+  const listed = await servingIndex();
+  const servedExact = listed.find((entry) => entry.served.some((m) => m.trim() === wanted));
+  if (servedExact) return servedExact.row;
+  const servedKey = listed.find((entry) => entry.served.some((m) => modelKey(m) === key));
+  if (servedKey) return servedKey.row;
+
+  const rows = listed.map((entry) => entry.row);
 
   const exact = rows.find((row) => row.models.some((m) => m.trim() === wanted));
   if (exact) return exact;
 
-  const key = modelKey(wanted);
   const discovered = rows.find((row) => row.models.some((m) => modelKey(m) === key));
   if (discovered) return discovered;
 
