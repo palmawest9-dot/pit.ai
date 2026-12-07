@@ -173,87 +173,60 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
       className={cn(
         // Mobile: fixed overlay slides in from the left.
         // Desktop (md+): in-flow flex item that collapses when closed.
-        "fixed inset-y-0 left-0 z-40 flex flex-col w-72 pt-safe pl-safe",
+        "fixed inset-y-0 left-0 z-40 flex flex-col w-[272px] pt-safe pl-safe",
         "transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
         "md:relative md:inset-auto md:z-auto md:translate-x-0",
         open ? "translate-x-0" : "-translate-x-full",
-        open ? "md:w-72 md:min-w-[18rem]" : "md:w-0 md:min-w-0 md:overflow-hidden",
+        open ? "md:w-[272px] md:min-w-[272px]" : "md:w-0 md:min-w-0 md:overflow-hidden",
       )}
       style={{
-        background: "rgba(11, 12, 14, 0.96)",
-        backdropFilter: "blur(24px)",
-        WebkitBackdropFilter: "blur(24px)",
+        background: "var(--kg-bg)",
         borderRight: open ? "1px solid var(--kg-line)" : "none",
-        boxShadow: open ? "inset -1px 0 0 rgba(255,255,255,0.03), 0 30px 60px rgba(0,0,0,0.5)" : "none",
       }}
     >
-      {/* Ambient signal glow — one cool wash, no violet haze */}
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 overflow-hidden"
-        style={{
-          background:
-            "radial-gradient(60% 30% at 20% 0%, rgba(110,231,168,0.06), transparent 70%)",
-        }}
-      />
-
-      {/* Logo + Close */}
-      <div className="flex items-center justify-between px-4 pt-5 pb-4 shrink-0">
+      {/* Brand + rail close */}
+      <div className="flex items-center justify-between px-3 pt-4 pb-3 shrink-0">
         <div className="flex items-center gap-2.5">
           <div
-            className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border border-[var(--kg-accent-line)]"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border border-[var(--kg-accent-line)]"
             style={{ background: "var(--kg-accent-soft)" }}
           >
-            <Sparkles className="w-4 h-4 text-[var(--kg-accent)]" />
+            <Sparkles className="h-4 w-4 text-[var(--kg-accent)]" aria-hidden />
           </div>
-          <span className="font-semibold text-white tracking-tight text-sm whitespace-nowrap">
+          <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight text-[var(--kg-text)]">
             Pit <span className="kg-mono text-[10px] font-normal text-[var(--kg-faint)]">/ ai</span>
           </span>
         </div>
         <button
           onClick={onClose}
           aria-label="Close sidebar"
-          className="p-1.5 rounded-lg text-[var(--kg-muted)] hover:text-white hover:bg-white/8 transition-colors"
+          title="Close sidebar"
+          className="kg-focus flex h-9 w-9 items-center justify-center rounded-[10px] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
         >
-          <X className="w-4 h-4" />
+          <X className="h-4 w-4" aria-hidden />
         </button>
       </div>
 
-      {/* New Chat button */}
-      <div className="px-3 pb-3 shrink-0 relative">
+      {/* New chat — a quiet row, not a billboard */}
+      <div className="relative shrink-0 px-2 pb-2">
         <button
           onClick={handleCreate}
           disabled={createConversation.isPending}
           data-testid="button-new-conversation"
-          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-150 text-[var(--kg-accent-ink)] whitespace-nowrap hover:bg-[#86f0b8] active:translate-y-px"
-          style={{
-            background: "var(--kg-accent)",
-            border: "1px solid var(--kg-accent)",
-            boxShadow: "0 6px 18px rgba(110,231,168,0.16)",
-          }}
+          className="kg-focus flex min-h-[44px] w-full items-center gap-2.5 whitespace-nowrap rounded-[10px] border border-[var(--kg-line)] px-3 text-[13.5px] font-medium text-[var(--kg-text)] transition-colors hover:border-[var(--kg-line-strong)] hover:bg-[var(--kg-surface-2)] disabled:opacity-50"
         >
           {createConversation.isPending
-            ? <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-            : <Plus className="w-4 h-4 shrink-0" />}
+            ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden />
+            : <Plus className="h-4 w-4 shrink-0 text-[var(--kg-muted)]" aria-hidden />}
           New chat
         </button>
       </div>
-
-      <div className="mx-3 border-t border-white/5 mb-2 shrink-0" />
 
       {/* ── Settings panel (inline) ── */}
       {settingsOpen ? (
         <div className="flex flex-col flex-1 min-h-0 px-3 pb-3 relative">
           <div
-            className="flex flex-col flex-1 min-h-0 rounded-2xl p-3"
-            style={{
-              background: "rgba(255,255,255,0.035)",
-              border: "1px solid rgba(168,85,247,0.22)",
-              backdropFilter: "blur(24px)",
-              WebkitBackdropFilter: "blur(24px)",
-              boxShadow:
-                "inset 0 1px 0 rgba(255,255,255,0.06), 0 10px 30px rgba(124,58,237,0.18)",
-            }}
+            className="flex flex-1 min-h-0 flex-col rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)] p-3"
           >
           {/* Header */}
           <div className="flex items-center justify-between mb-2 shrink-0">
@@ -288,9 +261,8 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
               boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
             }}
             onFocus={(e) => {
-              e.currentTarget.style.borderColor = "rgba(168,85,247,0.45)";
-              e.currentTarget.style.boxShadow =
-                "inset 0 1px 0 rgba(255,255,255,0.04), 0 0 0 3px rgba(168,85,247,0.12)";
+              e.currentTarget.style.borderColor = "var(--kg-accent-line)";
+              e.currentTarget.style.boxShadow = "0 0 0 3px var(--kg-accent-soft)";
             }}
             onBlur={(e) => {
               e.currentTarget.style.borderColor = "rgba(255,255,255,0.09)";
@@ -348,15 +320,15 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
       ) : (
         <>
           {/* History label */}
-          <p className="px-4 pb-1.5 text-[10px] uppercase tracking-widest font-semibold text-white/45 shrink-0 whitespace-nowrap">
-            History
+          <p className="kg-mono shrink-0 whitespace-nowrap px-4 pb-1.5 pt-1 text-[10px] uppercase tracking-[0.16em] text-[var(--kg-faint)]">
+            Chats
           </p>
 
           {/* Conversation list */}
-          <div className="flex-1 overflow-y-auto px-2 pb-4 space-y-0.5">
+          <div className="flex-1 overflow-y-auto px-2 pb-4">
             {!isAuthed ? (
               <div className="px-3 py-8 text-center">
-                <p className="text-xs text-[var(--kg-muted)] mb-3">
+                <p className="text-xs leading-relaxed text-[var(--kg-muted)] mb-3">
                   Sign in to save your chats and pick up where you left off.
                 </p>
                 <button
@@ -365,7 +337,7 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                       intro: "Sign in or create an account",
                     })
                   }
-                  className="text-xs font-medium text-[var(--kg-accent)] hover:underline"
+                  className="kg-focus rounded-[6px] text-xs font-medium text-[var(--kg-accent)] hover:underline"
                   data-testid="button-sidebar-signin"
                 >
                   Sign in →
@@ -373,10 +345,10 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
               </div>
             ) : isLoading ? (
               <div className="flex justify-center py-8">
-                <Loader2 className="w-5 h-5 animate-spin text-white/30" />
+                <Loader2 className="h-5 w-5 animate-spin text-[var(--kg-faint)]" aria-hidden />
               </div>
             ) : !conversations?.length ? (
-              <p className="text-center text-xs text-white/45 py-8 whitespace-nowrap">No conversations yet</p>
+              <p className="whitespace-nowrap py-8 text-center text-xs text-[var(--kg-faint)]">No conversations yet</p>
             ) : (
               [...(conversations ?? [])].reverse().map((conv) => {
                 const isActive = currentConversationId === conv.id;
@@ -389,91 +361,44 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
                     tabIndex={0}
                     onKeyDown={(e) => e.key === "Enter" && handleSelect(conv.id)}
                     className={cn(
-                      "w-full group text-left flex items-center gap-2.5 px-2.5 py-2 rounded-xl transition-all duration-150 relative cursor-pointer overflow-hidden",
-                      isActive ? "text-white" : "text-white/90 hover:text-white",
-                    )}
-                    style={
+                      "kg-focus group relative mb-0.5 flex min-h-[38px] w-full cursor-pointer items-center gap-2 overflow-hidden rounded-[10px] px-2 text-left transition-colors duration-150",
                       isActive
-                        ? {
-                            background:
-                              "linear-gradient(135deg, rgba(168,85,247,0.18), rgba(124,58,237,0.06))",
-                            border: "1px solid rgba(168,85,247,0.40)",
-                            boxShadow:
-                              "inset 0 1px 0 rgba(255,255,255,0.06), 0 6px 22px rgba(124,58,237,0.22)",
-                          }
-                        : {
-                            background: "rgba(21,22,26,0.6)",
-                            border: "1px solid rgba(255,255,255,0.07)",
-                            boxShadow: "inset 0 1px 0 rgba(255,255,255,0.04)",
-                          }
-                    }
-                    onMouseEnter={(e) => {
-                      if (!isActive) {
-                        const el = e.currentTarget as HTMLElement;
-                        el.style.background = "rgba(255,255,255,0.045)";
-                        el.style.borderColor = "rgba(168,85,247,0.22)";
-                      }
-                    }}
-                    onMouseLeave={(e) => {
-                      if (!isActive) {
-                        const el = e.currentTarget as HTMLElement;
-                        el.style.background = "rgba(21,22,26,0.6)";
-                        el.style.borderColor = "rgba(255,255,255,0.07)";
-                      }
-                    }}
+                        ? "bg-[var(--kg-surface-2)] text-[var(--kg-text)]"
+                        : "text-[var(--kg-muted)] hover:bg-[var(--kg-surface)] hover:text-[var(--kg-text)]",
+                    )}
                   >
-                    {/* Glyph chip — mirrors the model picker's letter avatar */}
-                    <div className="w-6 h-6 shrink-0 flex items-center justify-center">
+                    <div className="flex h-6 w-6 shrink-0 items-center justify-center">
                       {isActive ? (
-                        <span className="relative flex w-2 h-2">
+                        <span className="relative flex h-2 w-2" aria-hidden>
                           <span
-                            className="absolute inline-flex h-full w-full rounded-full opacity-75"
-                            style={{
-                              background: "var(--kg-accent)",
-                              animation: "ping 1.6s cubic-bezier(0,0,0.2,1) infinite",
-                            }}
+                            className="absolute inline-flex h-full w-full rounded-full opacity-60"
+                            style={{ background: "var(--kg-accent)", animation: "ping 1.8s cubic-bezier(0,0,0.2,1) infinite" }}
                           />
-                          <span
-                            className="relative inline-flex rounded-full h-2 w-2"
-                            style={{
-                              background: "var(--kg-accent)",
-                              boxShadow: "0 0 10px rgba(110,231,168,0.6)",
-                            }}
-                          />
+                          <span className="relative inline-flex h-2 w-2 rounded-full" style={{ background: "var(--kg-accent)" }} />
                         </span>
                       ) : (
-                        <span
-                          className="w-5 h-5 rounded-md flex items-center justify-center"
-                          style={{
-                            background: "rgba(255,255,255,0.04)",
-                            border: "1px solid var(--kg-line)",
-                          }}
-                        >
-                          <MessageSquare className="w-3 h-3 text-[var(--kg-faint)]" />
-                        </span>
+                        <MessageSquare className="h-3.5 w-3.5 text-[var(--kg-faint)]" aria-hidden />
                       )}
                     </div>
 
-                    <div className="flex-1 min-w-0">
-                      <p
-                        className="text-[13px] font-semibold leading-tight break-words text-white"
-                        style={{ letterSpacing: "-0.01em" }}
-                        title={conv.title}
-                      >
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words line-clamp-2 text-[13px] leading-snug" style={{ letterSpacing: "-0.005em" }} title={conv.title}>
                         {conv.title}
                       </p>
-                      <p className="text-[10px] text-[var(--kg-muted)] mt-0.5">
-                        {format(new Date(conv.createdAt), "MMM d")}
-                      </p>
                     </div>
+
+                    <span className="shrink-0 text-[10px] tabular-nums text-[var(--kg-faint)] group-hover:hidden">
+                      {format(new Date(conv.createdAt), "MMM d")}
+                    </span>
 
                     <button
                       onClick={(e) => handleDelete(e, conv.id)}
                       data-testid={`btn-delete-${conv.id}`}
                       disabled={deleteConversation.isPending}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded-md hover:text-red-400 text-white/30 transition-all duration-150 shrink-0"
+                      aria-label={`Delete ${conv.title}`}
+                      className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-danger)] group-hover:flex"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
                     </button>
                   </div>
                 );
@@ -489,147 +414,156 @@ export function Sidebar({ open, onClose, currentConversationId }: SidebarProps) 
       {/* Memory panel (collapsible) */}
       {isAuthed && memoryOpen && <MemoryPanel onClose={() => setMemoryOpen(false)} />}
 
-      {/* Footer — settings + link + logout (only for signed-in users) */}
+      {/* Footer — workspace tools above the account row */}
       {isAuthed && (
-      <div
-        className="px-3 py-3 pb-safe shrink-0 flex flex-col gap-2"
-        style={{ borderTop: "1px solid rgba(255,255,255,0.05)" }}
-      >
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            onClick={() => setSettingsOpen((v) => !v)}
-            className={cn(
-              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150 relative",
-              settingsOpen
-                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
-                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
-            )}
-            data-testid="button-instructions"
-          >
-            <Settings className="w-3.5 h-3.5 shrink-0" />
-            <span className="whitespace-nowrap">Instructions</span>
-            {hasActivePrompt && !settingsOpen && (
-              <span
-                className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full"
-                style={{ background: "var(--kg-accent)", boxShadow: "0 0 8px rgba(110,231,168,0.5)" }}
-              />
-            )}
-          </button>
-          <button
-            onClick={() => setLinkOpen((v) => !v)}
-            className={cn(
-              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
-              linkOpen
-                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
-                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
-            )}
-            data-testid="button-toggle-telegram-link"
-          >
-            <Send className="w-3.5 h-3.5 shrink-0" />
-            <span className="whitespace-nowrap">Telegram</span>
-          </button>
-          <button
-            onClick={() => setMemoryOpen((v) => !v)}
-            className={cn(
-              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
-              memoryOpen
-                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
-                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
-            )}
-            data-testid="button-toggle-memory"
-          >
-            <Brain className="w-3.5 h-3.5 shrink-0" />
-            <span className="whitespace-nowrap">Memory</span>
-          </button>
-          <button
-            onClick={() => {
-              setLocation("/dashboard");
-              closeDrawer();
-            }}
-            className={cn(
-              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
-              location === "/dashboard"
-                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
-                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
-            )}
-            data-testid="button-dashboard"
-            title="My dashboard"
-          >
-            <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
-            <span className="whitespace-nowrap">Dashboard</span>
-          </button>
-          <button
-            onClick={() => {
-              setLocation("/keys");
-              closeDrawer();
-            }}
-            className={cn(
-              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
-              location === "/keys"
-                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
-                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
-            )}
-            data-testid="button-api-keys"
-            title="Provider API keys"
-          >
-            <KeyRound className="w-3.5 h-3.5 shrink-0" />
-            <span className="whitespace-nowrap">API keys</span>
-          </button>
-          <button
-            onClick={() => {
-              setLocation("/stats");
-              closeDrawer();
-            }}
-            className={cn(
-              "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
-              location === "/stats"
-                ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
-                : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
-            )}
-            data-testid="button-stats"
-            title="Usage stats"
-          >
-            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
-            <span className="whitespace-nowrap">Stats</span>
-          </button>
-          {user?.isOwner && (
+        <div className="shrink-0 border-t border-[var(--kg-line)] px-2 pb-safe pt-2">
+          <div className="grid grid-cols-2 gap-0.5">
+            <button
+              onClick={() => setSettingsOpen((v) => !v)}
+              className={cn(
+                "kg-focus relative flex min-h-[40px] items-center gap-2 rounded-[8px] px-2 text-left text-xs transition-colors",
+                settingsOpen
+                  ? "bg-[var(--kg-accent-soft)] text-[var(--kg-accent)]"
+                  : "text-[var(--kg-muted)] hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
+              )}
+              data-testid="button-instructions"
+            >
+              <Settings className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="whitespace-nowrap">Instructions</span>
+              {hasActivePrompt && !settingsOpen && (
+                <span
+                  className="absolute right-2 top-2 h-1.5 w-1.5 rounded-full"
+                  style={{ background: "var(--kg-accent)" }}
+                  aria-hidden
+                />
+              )}
+            </button>
+            <button
+              onClick={() => setLinkOpen((v) => !v)}
+              className={cn(
+                "kg-focus flex min-h-[40px] items-center gap-2 rounded-[8px] px-2 text-left text-xs transition-colors",
+                linkOpen
+                  ? "bg-[var(--kg-accent-soft)] text-[var(--kg-accent)]"
+                  : "text-[var(--kg-muted)] hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
+              )}
+              data-testid="button-toggle-telegram-link"
+            >
+              <Send className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="whitespace-nowrap">Telegram</span>
+            </button>
+            <button
+              onClick={() => setMemoryOpen((v) => !v)}
+              className={cn(
+                "kg-focus flex min-h-[40px] items-center gap-2 rounded-[8px] px-2 text-left text-xs transition-colors",
+                memoryOpen
+                  ? "bg-[var(--kg-accent-soft)] text-[var(--kg-accent)]"
+                  : "text-[var(--kg-muted)] hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
+              )}
+              data-testid="button-toggle-memory"
+            >
+              <Brain className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="whitespace-nowrap">Memory</span>
+            </button>
             <button
               onClick={() => {
-                setLocation("/admin");
+                setLocation("/dashboard");
                 closeDrawer();
               }}
               className={cn(
-                "flex items-center gap-2 px-2 py-2 rounded-xl text-xs transition-all duration-150",
-                location === "/admin"
-                  ? "text-[var(--kg-accent)] bg-[var(--kg-accent-soft)]"
-                  : "text-[var(--kg-muted)] hover:text-white/70 hover:bg-white/5"
+                "kg-focus flex min-h-[40px] items-center gap-2 rounded-[8px] px-2 text-left text-xs transition-colors",
+                location === "/dashboard"
+                  ? "bg-[var(--kg-accent-soft)] text-[var(--kg-accent)]"
+                  : "text-[var(--kg-muted)] hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
               )}
-              data-testid="button-admin"
-              title="User management"
+              data-testid="button-dashboard"
+              title="My dashboard"
             >
-              <Shield className="w-3.5 h-3.5 shrink-0" />
-              <span className="whitespace-nowrap">Admin</span>
+              <LayoutDashboard className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="whitespace-nowrap">Dashboard</span>
             </button>
-          )}
-          <button
-            onClick={() => void logout()}
-            className="flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs text-[var(--kg-muted)] hover:text-red-400 hover:bg-red-500/10 transition-all duration-150"
-            data-testid="button-logout"
-            title="Sign out"
-          >
-            <LogOut className="w-3.5 h-3.5 shrink-0" />
-          </button>
+            <button
+              onClick={() => {
+                setLocation("/keys");
+                closeDrawer();
+              }}
+              className={cn(
+                "kg-focus flex min-h-[40px] items-center gap-2 rounded-[8px] px-2 text-left text-xs transition-colors",
+                location === "/keys"
+                  ? "bg-[var(--kg-accent-soft)] text-[var(--kg-accent)]"
+                  : "text-[var(--kg-muted)] hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
+              )}
+              data-testid="button-api-keys"
+              title="Provider API keys"
+            >
+              <KeyRound className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="whitespace-nowrap">API keys</span>
+            </button>
+            <button
+              onClick={() => {
+                setLocation("/stats");
+                closeDrawer();
+              }}
+              className={cn(
+                "kg-focus flex min-h-[40px] items-center gap-2 rounded-[8px] px-2 text-left text-xs transition-colors",
+                location === "/stats"
+                  ? "bg-[var(--kg-accent-soft)] text-[var(--kg-accent)]"
+                  : "text-[var(--kg-muted)] hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
+              )}
+              data-testid="button-stats"
+              title="Usage stats"
+            >
+              <BarChart3 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+              <span className="whitespace-nowrap">Stats</span>
+            </button>
+            {user?.isOwner && (
+              <button
+                onClick={() => {
+                  setLocation("/admin");
+                  closeDrawer();
+                }}
+                className={cn(
+                  "kg-focus flex min-h-[40px] items-center gap-2 rounded-[8px] px-2 text-left text-xs transition-colors",
+                  location === "/admin"
+                    ? "bg-[var(--kg-accent-soft)] text-[var(--kg-accent)]"
+                    : "text-[var(--kg-muted)] hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
+                )}
+                data-testid="button-admin"
+                title="User management"
+              >
+                <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span className="whitespace-nowrap">Admin</span>
+              </button>
+            )}
+          </div>
+
+          {/* Account row — pinned to the bottom of the rail */}
+          <div className="mt-2 flex min-h-[44px] items-center gap-2 border-t border-[var(--kg-line)] pt-2">
+            <span
+              aria-hidden
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)] text-[12px] font-semibold uppercase text-[var(--kg-text)]"
+            >
+              {(user?.email ?? "P").slice(0, 1)}
+            </span>
+            {user && (
+              <p
+                className="min-w-0 flex-1 truncate px-0.5 text-[11.5px] text-[var(--kg-muted)]"
+                data-testid="text-user-email"
+                title={user.email}
+              >
+                {user.email}
+              </p>
+            )}
+            <button
+              onClick={() => void logout()}
+              className="kg-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] text-[var(--kg-muted)] transition-colors hover:bg-red-500/10 hover:text-[var(--kg-danger)]"
+              data-testid="button-logout"
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              <LogOut className="h-4 w-4" aria-hidden />
+            </button>
+          </div>
         </div>
-        {user && (
-          <p
-            className="text-[10px] text-[var(--kg-muted)] truncate px-1"
-            data-testid="text-user-email"
-            title={user.email}
-          >
-            {user.email}
-          </p>
-        )}
-      </div>
       )}
     </aside>
   );

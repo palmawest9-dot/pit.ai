@@ -56,6 +56,7 @@ export function ModelPicker({
   onSelect,
   onManageKeys,
   hiddenModels,
+  guestPreview = false,
 }: {
   models: readonly ModelOption[];
   currentModelId: string;
@@ -63,6 +64,12 @@ export function ModelPicker({
   onManageKeys?: () => void;
   /** Seeded models left out of the rail, with the reason to show. */
   hiddenModels?: readonly { id: string; reason: "no-key" | "not-listed"; provider?: string }[];
+  /**
+   * Signed out there is no key to consult — key metadata is per account and
+   * server-only — so the rail shows the seeded catalogue unfiltered. It says
+   * so, rather than passing that list off as the key's served models.
+   */
+  guestPreview?: boolean;
 }) {
   const [freeOnly, setFreeOnly] = useState(true);
   const gaps = useProviderGaps();
@@ -97,8 +104,11 @@ export function ModelPicker({
   }, [models, hidePaid]);
 
   return (
-    <div className="kg-glass w-full overflow-hidden rounded-xl">
-      <div className="flex items-center justify-between border-b border-[var(--kg-line)] px-3 py-1.5">
+    <div
+      className="kg-glass flex max-h-[min(52vh,460px)] w-full flex-col overflow-hidden rounded-xl"
+      data-testid="model-picker"
+    >
+      <div className="flex shrink-0 items-center justify-between border-b border-[var(--kg-line)] px-3 py-1.5">
         <span className="kg-eyebrow">Model rail</span>
         {onManageKeys && (
           <button
@@ -112,8 +122,18 @@ export function ModelPicker({
         )}
       </div>
 
+      {guestPreview && (
+        <p
+          data-testid="model-picker-guest-note"
+          className="shrink-0 border-b border-[var(--kg-line)] bg-[var(--kg-surface-2)] px-3 py-2 text-[11.5px] leading-relaxed text-[var(--kg-muted)]"
+        >
+          Signed out: this is the seeded catalogue, not your key&rsquo;s served list. After
+          you sign in, a model your key does not list is hidden here and the reason is named.
+        </p>
+      )}
+
       {models.length === 0 && (
-        <div className="px-3 py-4" data-testid="model-picker-empty">
+        <div className="shrink-0 px-3 py-4" data-testid="model-picker-empty">
           <p className="text-[12px] leading-relaxed text-[var(--kg-muted)]">
             {gaps.length > 0
               ? "No model can answer yet — the key below cannot route any model."
@@ -132,7 +152,7 @@ export function ModelPicker({
       )}
 
       {gaps.length > 0 && (
-        <div data-testid="model-picker-gaps" className="border-b border-[var(--kg-line)]">
+        <div data-testid="model-picker-gaps" className="shrink-0 border-b border-[var(--kg-line)]">
           {gaps.map((gap) => (
             <div key={gap.providerName} className="px-3 py-2.5">
               <p className="kg-mono text-[10px] uppercase tracking-[0.14em] text-[var(--kg-danger)]">
@@ -167,7 +187,7 @@ export function ModelPicker({
       )}
 
       {notListed.length > 0 && (
-        <div data-testid="model-picker-not-listed" className="border-b border-[var(--kg-line)] px-3 py-2">
+        <div data-testid="model-picker-not-listed" className="shrink-0 border-b border-[var(--kg-line)] px-3 py-2">
           <p className="text-[11px] leading-relaxed text-[var(--kg-muted)]">
             Hidden — the key does not list{" "}
             <span className="kg-mono text-[10.5px] text-[var(--kg-text)]">
@@ -186,7 +206,7 @@ export function ModelPicker({
           aria-checked={freeOnly}
           onClick={() => setFreeOnly((value) => !value)}
           data-testid="toggle-free-only"
-          className="kg-focus flex min-h-[38px] w-full items-center justify-between gap-3 border-b border-[var(--kg-line)] px-3 py-1 text-left"
+          className="kg-focus flex min-h-[38px] w-full shrink-0 items-center justify-between gap-3 border-b border-[var(--kg-line)] px-3 py-1 text-left"
         >
           <span
             className={cn(
@@ -218,7 +238,7 @@ export function ModelPicker({
       {hasOpenRouterKey && freeKey && (
         <p
           data-testid="openrouter-free-tier-note"
-          className="kg-mono border-b border-[var(--kg-line)] px-3 py-2 text-[10px] uppercase tracking-[0.14em] text-[var(--kg-accent)]"
+          className="kg-mono shrink-0 border-b border-[var(--kg-line)] px-3 py-2 text-[10px] uppercase tracking-[0.14em] text-[var(--kg-accent)]"
         >
           Free key — free models only
         </p>
@@ -226,7 +246,7 @@ export function ModelPicker({
 
       {models.length > 0 && sections.length > 1 && (
         <div
-          className="flex flex-wrap gap-1 border-b border-[var(--kg-line)] px-3 py-2"
+          className="flex shrink-0 flex-wrap gap-1 border-b border-[var(--kg-line)] px-3 py-2"
           data-testid="model-picker-index"
           aria-label="Jump to a provider"
         >
@@ -246,7 +266,7 @@ export function ModelPicker({
         </div>
       )}
 
-      <div className="overflow-visible">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {sections.map((section) => {
           const currentInSection = section.items.some(
             (m) => m.id === currentModelId
@@ -259,7 +279,7 @@ export function ModelPicker({
               }}
               className="border-b border-[var(--kg-line)] last:border-b-0"
             >
-              <div className="kg-glass-head sticky top-0 z-10 flex items-center gap-2 px-3 py-1.5 max-md:static max-md:bg-transparent max-md:backdrop-blur-none">
+              <div className="flex items-center gap-2 px-3 py-1.5">
                 <span
                   className={cn(
                     "flex h-4 w-4 items-center justify-center rounded-[3px] border text-[9px] font-semibold",
@@ -315,7 +335,7 @@ export function ModelPicker({
                       aria-selected={isActive}
                       onClick={() => onSelect(m.id)}
                       className={cn(
-                        "group relative flex min-h-[44px] w-full items-center gap-3 px-3 py-2 text-left transition-colors",
+                        "group relative flex min-h-[48px] w-full items-center gap-3 px-3 py-2.5 text-left transition-colors",
                         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--kg-accent-line)]",
                         isActive
                           ? "bg-[var(--kg-accent-soft)]"
@@ -356,7 +376,7 @@ export function ModelPicker({
                             </span>
                           )}
                         </span>
-                        <span className="mt-0.5 block truncate text-[11px] text-[var(--kg-muted)]">
+                        <span className="mt-1 block truncate text-[11px] leading-snug text-[var(--kg-muted)]">
                           {m.desc}
                         </span>
                       </span>
@@ -376,12 +396,14 @@ export function ModelPicker({
             </section>
           );
         })}
+        <p
+          data-testid="model-picker-footer"
+          className="border-t border-[var(--kg-line)] px-3 py-2 text-[10px] leading-relaxed text-[var(--kg-faint)]"
+        >
+          Keys stay on your server. Pick a model — the rail above the transcript
+          always names what is answering.
+        </p>
       </div>
-
-      <p className="border-t border-[var(--kg-line)] px-3 py-2 text-[10px] leading-relaxed text-[var(--kg-faint)]">
-        Keys stay on your server. Pick a model — the rail above the transcript
-        always names what is answering.
-      </p>
     </div>
   );
 }

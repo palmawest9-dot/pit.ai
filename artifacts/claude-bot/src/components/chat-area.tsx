@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Send, Sparkles, Loader2, Menu, ChevronDown, Bot,
   Paperclip, TrendingUp, PenLine, GraduationCap, Code2, Coffee, Mic, Asterisk, Square, CircleStop,
-  Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Bookmark, KeyRound,
+  Copy, Check, ThumbsUp, ThumbsDown, RefreshCw, Bookmark, KeyRound, ArrowUp,
 } from "lucide-react";
 import { ModelPicker, providerLabel, type ModelOption } from "@/components/model-picker";
 import {
@@ -673,13 +673,13 @@ function ComposerSendButton({
       data-testid="button-send"
       aria-label="Send message"
       className={cn(
-        "kg-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] transition-[background,transform] duration-150 active:translate-y-px disabled:cursor-not-allowed",
+        "kg-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition-[background,transform] duration-150 active:translate-y-px disabled:cursor-not-allowed",
         canSend
-          ? "bg-[var(--kg-accent)] text-[var(--kg-accent-ink)] hover:bg-[#86f0b8]"
+          ? "bg-[var(--kg-accent)] text-[var(--kg-accent-ink)] hover:bg-[var(--kg-accent-hover)]"
           : "border border-[var(--kg-line)] text-[var(--kg-faint)] opacity-50"
       )}
     >
-      <Send className="h-4 w-4" />
+      <ArrowUp className="h-[18px] w-[18px]" />
     </button>
   );
 }
@@ -728,6 +728,15 @@ function WelcomeScreen({
   const [attachedFile, setAttachedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [signInPrompt, setSignInPrompt] = useState<{ content: string; model: string } | null>(null);
+  // Focusing or typing as a guest raises the same inline prompt, so the rule is
+  // visible before a send is attempted. Dismissing it keeps it quiet until the
+  // guest actually tries to send.
+  const [guestHint, setGuestHint] = useState(false);
+  const guestHintDismissed = useRef(false);
+  // The paperclip opens the native picker, which is invisible to a page check,
+  // so the click is also acknowledged on the page.
+  const [attachNotice, setAttachNotice] = useState<string | null>(null);
+  const attachNoticeTimer = useRef<number | null>(null);
   const availableModels = useAvailableModels(MODELS);
   const hiddenModels = useHiddenModels(MODELS);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -751,14 +760,25 @@ function WelcomeScreen({
     setWelcomeModel(availableModels[0].id);
   }, [availableModels, welcomeModel]);
 
+  // Escape closes the rail at every width and returns focus to its trigger —
+  // previously this only ran on mobile, so desktop had no keyboard dismissal.
   useEffect(() => {
-    if (!modelMenuOpen || !isMobile) return;
+    if (!modelMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setModelMenuOpen(false);
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      setModelMenuOpen(false);
+      modelBtnRef.current?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [modelMenuOpen, isMobile]);
+  }, [modelMenuOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (attachNoticeTimer.current) window.clearTimeout(attachNoticeTimer.current);
+    };
+  }, []);
 
   // Pre-fill the input from a `?prompt=…` query param (e.g. the
   // "Send to Chat" button in the prompt library). We read it once on
@@ -812,11 +832,38 @@ function WelcomeScreen({
     return () => document.removeEventListener("mousedown", handler);
   }, [modelMenuOpen, isMobile]);
 
+  const raiseGuestHint = () => {
+    if (status !== "authenticated" && !guestHintDismissed.current) setGuestHint(true);
+  };
+
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInput(e.target.value);
+    raiseGuestHint();
     const el = e.target;
     el.style.height = "auto";
     el.style.height = Math.min(el.scrollHeight, 160) + "px";
+  };
+
+  const announceAttach = (message: string) => {
+    setAttachNotice(message);
+    if (attachNoticeTimer.current) window.clearTimeout(attachNoticeTimer.current);
+    attachNoticeTimer.current = window.setTimeout(() => setAttachNotice(null), 6000);
+  };
+
+  const handleAttachClick = () => {
+    announceAttach(
+      status === "authenticated"
+        ? "File picker opened — choose a file to attach it to this message."
+        : "File picker opened — choose a file to attach it. Nothing is sent until you sign in."
+    );
+    raiseGuestHint();
+    fileInputRef.current?.click();
+  };
+
+  const dismissGuestPrompt = () => {
+    guestHintDismissed.current = true;
+    setGuestHint(false);
+    setSignInPrompt(null);
   };
 
   const clearAttachment = () => {
@@ -950,30 +997,32 @@ function WelcomeScreen({
 
       <div
         aria-hidden={modelMenuOpen && isMobile ? true : undefined}
-        className={`relative z-10 mx-auto flex w-full min-h-0 max-w-[720px] flex-1 flex-col gap-7 overflow-y-auto px-4 pb-16 pt-4 [justify-content:safe_center] sm:px-6 ${
+        className={`relative z-10 mx-auto flex w-full min-h-0 max-w-[768px] flex-1 flex-col justify-center gap-6 overflow-y-auto px-4 pb-10 pt-6 sm:px-6 ${
           modelMenuOpen && isMobile ? "invisible" : ""
         }`}
       >
-        {/* ── Hero ── */}
-        <div className="kg-enter space-y-4">
-          <div className="flex items-center gap-2">
-            <span className="kg-live h-1.5 w-1.5 rounded-full bg-[var(--kg-accent)]" aria-hidden />
-            <p className="kg-eyebrow">Pit bot — local keys, your models</p>
-          </div>
-          <h1 className="max-w-[19ch] text-[clamp(1.9rem,5.4vw,2.9rem)] font-semibold leading-[1.16] tracking-[-0.02em] text-white [text-wrap:balance]">
-            Bring your own key. Switch models in one keystroke.
+        {/* ── Greeting: one quiet line, centred like a new chat ── */}
+        <div className="kg-enter mx-auto w-full max-w-[640px] text-center">
+          <span
+            className="kg-mono mb-4 inline-flex items-center gap-2 rounded-full border border-[var(--kg-line)] px-3 py-1 text-[10.5px] uppercase tracking-[0.16em] text-[var(--kg-muted)]"
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-[var(--kg-accent)]" aria-hidden />
+            Bring your own key
+          </span>
+          <h1 className="text-balance text-[clamp(1.75rem,4.4vw,2.4rem)] font-semibold leading-[1.12] tracking-[-0.028em] text-[var(--kg-text)]">
+            Your key. Your models. One quiet chat.
           </h1>
-          <p className="max-w-[52ch] text-[14px] leading-relaxed text-[var(--kg-muted)] sm:text-[15px]">
-            One chat window, four providers, zero metering surprises. Keys stay
-            masked on your server; the switcher above the transcript always
-            tells you what is answering.
+          <p className="mx-auto mt-3 max-w-[46ch] text-[14px] leading-relaxed text-[var(--kg-muted)] sm:text-[15px]">
+            Keys stay masked on your server and the switcher in the composer
+            always shows what is answering — four providers, no metering surprises.
           </p>
         </div>
 
         {/* ── Composer ── */}
         <div className="relative w-full">
-          {/* Desktop: the rail drops beneath the composer, width-locked so it
-              never spans a wall of text. Mobile uses the sheet below. */}
+          {/* Desktop: the rail sits above the composer, width-locked so it never
+              spans a wall of text. It caps its own height and scrolls inside,
+              keeping its footer visible. Mobile uses the sheet below. */}
           {modelMenuOpen && !isMobile && (
             <div
               ref={dropdownRef}
@@ -982,6 +1031,7 @@ function WelcomeScreen({
               <ModelPicker
                 models={availableModels}
                 hiddenModels={hiddenModels}
+                guestPreview={status !== "authenticated"}
                 currentModelId={welcomeModel}
                 onSelect={(id) => {
                   setWelcomeModel(id);
@@ -993,8 +1043,8 @@ function WelcomeScreen({
             </div>
           )}
 
-          <div className="group/composer relative w-full">
-            <div className="overflow-hidden rounded-[var(--kg-radius)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface)] shadow-[0_1px_0_rgba(255,255,255,0.04)_inset] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--kg-accent-line)] focus-within:shadow-[0_0_0_3px_var(--kg-accent-soft)]">
+          <div className="group/composer relative mx-auto w-full max-w-[720px]">
+            <div className="overflow-hidden rounded-[26px] border border-[var(--kg-line-strong)] bg-[var(--kg-surface)] transition-[border-color,box-shadow] duration-150 focus-within:border-[var(--kg-accent-line)] focus-within:shadow-[0_0_0_3px_var(--kg-accent-soft)]">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1024,23 +1074,27 @@ function WelcomeScreen({
                 ref={textareaRef}
                 value={input}
                 onChange={handleInput}
+                onFocus={raiseGuestHint}
                 onKeyDown={handleKeyDown}
                 placeholder="Ask anything. Your key, your model."
                 rows={3}
                 data-testid="welcome-input"
                 aria-label="Message Pit"
-                className="max-h-40 min-h-[92px] w-full resize-none bg-transparent px-4 pt-4 pb-2 text-[15px] leading-relaxed text-[var(--kg-text)] outline-none placeholder:text-[var(--kg-faint)]"
+                className="max-h-40 min-h-[60px] w-full resize-none bg-transparent px-4 pt-4 pb-1 text-[15px] leading-relaxed text-[var(--kg-text)] outline-none placeholder:text-[var(--kg-faint)]"
               />
 
               <div className="flex items-center justify-between gap-2 px-2.5 pb-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  aria-label="Attach a file"
-                  className="kg-focus flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-muted)]"
-                >
-                  <Paperclip className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={handleAttachClick}
+                    aria-label="Attach a file"
+                    title="Attach a file"
+                    className="kg-focus flex h-10 w-10 items-center justify-center rounded-full text-[var(--kg-muted)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
+                  >
+                    <Paperclip className="h-[18px] w-[18px]" />
+                  </button>
+                </div>
 
                 <div className="flex items-center gap-2">
                   {/* Model rail: provider + model, one keystroke away. */}
@@ -1057,10 +1111,10 @@ function WelcomeScreen({
                     }
                     data-testid="button-model-picker"
                     className={cn(
-                      "kg-focus flex min-h-[44px] items-center gap-2 rounded-[var(--kg-radius-sm)] border px-2.5 transition-colors",
+                      "kg-focus flex min-h-[40px] items-center gap-2 rounded-full border px-3 transition-colors",
                       modelMenuOpen
                         ? "border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]"
-                        : "border-[var(--kg-line)] bg-transparent hover:border-[var(--kg-line-strong)] hover:bg-[var(--kg-surface-2)]"
+                        : "border-transparent bg-transparent hover:bg-[var(--kg-surface-2)]"
                     )}
                   >
                     <span
@@ -1102,21 +1156,21 @@ function WelcomeScreen({
                       disabled={createConversation.isPending}
                       data-testid="button-send"
                       aria-label="Send message"
-                      className="kg-focus flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] bg-[var(--kg-accent)] text-[var(--kg-accent-ink)] transition-[background,transform] duration-150 hover:bg-[#86f0b8] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
+                      className="kg-focus flex h-10 w-10 items-center justify-center rounded-full bg-[var(--kg-accent)] text-[var(--kg-accent-ink)] transition-[background,transform] duration-150 hover:bg-[var(--kg-accent-hover)] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40"
                     >
                       {createConversation.isPending ? (
                         <Loader2 className="h-4 w-4 animate-spin" />
                       ) : (
-                        <Send className="h-4 w-4" />
+                        <ArrowUp className="h-[18px] w-[18px]" />
                       )}
                     </button>
                   ) : (
                     <button
                       type="button"
                       aria-label="Voice input"
-                      className="kg-focus flex h-11 w-11 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-muted)]"
+                      className="kg-focus flex h-10 w-10 items-center justify-center rounded-full text-[var(--kg-muted)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
                     >
-                      <Mic className="h-4 w-4" />
+                      <Mic className="h-[18px] w-[18px]" />
                     </button>
                   )}
                 </div>
@@ -1126,7 +1180,7 @@ function WelcomeScreen({
 
           {/* Signed-out sends prompt in place, without a modal: the composer,
               the draft and any attached file all stay usable underneath. */}
-          {signInPrompt && status !== "authenticated" && (
+          {(signInPrompt || guestHint) && status !== "authenticated" && (
             <div
               role="status"
               data-testid="inline-signin-prompt"
@@ -1137,14 +1191,18 @@ function WelcomeScreen({
               </span>
               <button
                 type="button"
-                onClick={signInAndSend}
+                onClick={
+                  signInPrompt
+                    ? signInAndSend
+                    : () => requireAuth(() => {}, { intro: "Sign in to send" })
+                }
                 className="kg-focus rounded-[var(--kg-radius-sm)] px-1 text-[12.5px] font-medium text-[var(--kg-accent)] underline-offset-4 hover:underline"
               >
                 Sign in
               </button>
               <button
                 type="button"
-                onClick={() => setSignInPrompt(null)}
+                onClick={dismissGuestPrompt}
                 aria-label="Dismiss sign-in prompt"
                 className="kg-focus ml-auto flex h-8 w-8 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
               >
@@ -1152,17 +1210,27 @@ function WelcomeScreen({
               </button>
             </div>
           )}
+
+          {attachNotice && (
+            <p
+              role="status"
+              data-testid="attach-notice"
+              className="mt-2 text-[12px] leading-relaxed text-[var(--kg-muted)]"
+            >
+              {attachNotice}
+            </p>
+          )}
         </div>
 
         {/* ── Suggestions + keyring footer ── */}
-        <div className="w-full space-y-4">
-          <div className="flex flex-wrap gap-2">
+        <div className="mx-auto w-full max-w-[720px] space-y-4">
+          <div className="flex flex-wrap justify-center gap-2">
             {CATEGORY_PILLS.map(({ label, icon: Icon, prompt }) => (
               <button
                 key={label}
                 type="button"
                 onClick={() => handlePill(prompt)}
-                className="kg-focus flex min-h-[44px] items-center gap-2 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line)] bg-transparent px-3 text-[12.5px] text-[var(--kg-muted)] transition-colors duration-150 hover:border-[var(--kg-line-strong)] hover:bg-[var(--kg-surface)] hover:text-[var(--kg-text)] active:translate-y-px"
+                className="kg-focus flex min-h-[38px] items-center gap-2 rounded-full border border-[var(--kg-line)] bg-transparent px-3.5 text-[12.5px] text-[var(--kg-muted)] transition-colors duration-150 hover:border-[var(--kg-line-strong)] hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)] active:translate-y-px"
               >
                 <Icon className="h-3.5 w-3.5 text-[var(--kg-faint)]" aria-hidden />
                 {label}
@@ -1170,18 +1238,21 @@ function WelcomeScreen({
             ))}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--kg-line)] pt-3">
-            <p className="kg-mono flex items-center gap-2 text-[10px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] text-[var(--kg-faint)]">
+            <p className="kg-mono flex items-center gap-2 uppercase tracking-[0.14em]">
               <KeyRound className="h-3 w-3" aria-hidden />
               anthropic · openai · gemini
             </p>
+            <span aria-hidden className="text-[var(--kg-line-strong)]">·</span>
             <button
               onClick={() => setLocation("/keys")}
-              className="kg-link kg-focus kg-mono inline-flex min-h-[44px] items-center gap-1.5 rounded-sm text-[10px] uppercase tracking-[0.14em]"
+              className="kg-link kg-focus kg-mono inline-flex min-h-[32px] items-center gap-1.5 rounded-sm uppercase tracking-[0.14em]"
             >
               Manage keys
               <span aria-hidden>→</span>
             </button>
+            <span aria-hidden className="text-[var(--kg-line-strong)]">·</span>
+            <span>Pit can make mistakes. Check important info.</span>
           </div>
         </div>
       </div>
@@ -1221,6 +1292,7 @@ function WelcomeScreen({
               <ModelPicker
                 models={availableModels}
                 hiddenModels={hiddenModels}
+                guestPreview={status !== "authenticated"}
                 currentModelId={welcomeModel}
                 onSelect={(id) => {
                   setWelcomeModel(id);
@@ -1640,10 +1712,7 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
           </button>
         )}
 
-        <div className="min-w-0 flex-1 px-1">
-          <p className="kg-mono truncate text-[10px] uppercase tracking-[0.18em] text-[var(--kg-faint)]">
-            Transcript
-          </p>
+        <div className="min-w-0 flex-1 px-2">
           <button
             type="button"
             onClick={() => setTitleOpen((v) => !v)}
@@ -1652,7 +1721,7 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
             aria-label={`Chat title: ${conversation?.title || "Conversation"}. Click to show it in full.`}
             data-testid="chat-title"
             className={cn(
-              "kg-focus block w-full rounded-[3px] text-left text-[13px] font-medium leading-tight text-[var(--kg-text)]",
+              "kg-focus block w-full rounded-[6px] px-1 py-1 text-left text-[14px] font-medium leading-snug text-[var(--kg-text)]",
               titleOpen ? "whitespace-normal break-words" : "truncate"
             )}
           >
@@ -1667,72 +1736,7 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
         >
           <KeyRound className="h-4 w-4" />
         </button>
-
-        <button
-          ref={modelButtonRef}
-          onClick={() => setModelMenuOpen((v) => !v)}
-          disabled={isStreaming}
-          data-testid="model-selector"
-          aria-haspopup="listbox"
-          aria-expanded={modelMenuOpen}
-          className={cn(
-            "kg-focus flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-[var(--kg-radius-sm)] border px-2.5 transition-colors disabled:opacity-40",
-            modelMenuOpen
-              ? "border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]"
-              : "border-[var(--kg-line)] hover:border-[var(--kg-line-strong)] hover:bg-[var(--kg-surface-2)]"
-          )}
-        >
-          <span
-            className={cn(
-              "h-1.5 w-1.5 shrink-0 rounded-full",
-              modelHasKey ? "bg-[var(--kg-accent)]" : "bg-[var(--kg-danger)]",
-              isStreaming && "kg-live"
-            )}
-            aria-hidden
-          />
-          {modelHasKey ? (
-            <span className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)] sm:inline">
-              {providerLabel(currentModel.tag)}
-            </span>
-          ) : (
-            <span
-              className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-danger)] sm:inline"
-              title={modelUnavailableReason}
-              data-testid="model-unavailable"
-            >
-              {providerGap ? "Unroutable" : "No key"}
-            </span>
-          )}
-          <span className="max-w-[130px] truncate text-[12.5px] font-medium text-[var(--kg-text)]">
-            {currentModel.label}
-          </span>
-          <ChevronDown
-            className={cn(
-              "h-3 w-3 text-[var(--kg-faint)] transition-transform duration-200",
-              modelMenuOpen && "rotate-180"
-            )}
-            aria-hidden
-          />
-        </button>
       </header>
-
-      {/* ── Desktop in-flow model picker ── */}
-      {modelMenuOpen && !isMobile && (
-        <div
-          ref={dropdownPanelRef}
-          className="kg-enter relative max-h-[min(70vh,calc(100dvh-120px))] shrink-0 overflow-y-auto border-b border-[var(--kg-line)] bg-transparent px-3 pb-3 pt-2"
-        >
-          <div className="mx-auto max-w-[440px]">
-            <ModelPicker
-              models={availableModels}
-              hiddenModels={hiddenModels}
-              currentModelId={currentModel.id}
-              onSelect={handleModelChange}
-              onManageKeys={() => setLocation("/keys")}
-            />
-          </div>
-        </div>
-      )}
 
       {/* ── Mobile bottom sheet model picker ── */}
       {modelMenuOpen && isMobile && (
@@ -1787,9 +1791,9 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
         <div
           ref={scrollRef}
           onScroll={handleScrollAreaScroll}
-          className="h-full overflow-y-auto px-4 py-6"
+          className="h-full overflow-y-auto px-4 py-6 sm:px-6"
         >
-          <div className="mx-auto max-w-2xl space-y-4">
+          <div className="mx-auto max-w-[768px] space-y-5">
             {/* The transcript is an assistant-ui thread: the same server rows
                 render as thread messages, and the live reply is one running
                 message appended by the external-store runtime. */}
@@ -1832,8 +1836,8 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
                               className={cn(
                                 "max-w-full px-4 py-3 text-[var(--kg-text)]",
                                 isUser
-                                  ? "rounded-[var(--kg-radius)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)]"
-                                  : "rounded-[var(--kg-radius)] border border-[var(--kg-line)] bg-[var(--kg-surface)]"
+                                  ? "rounded-[20px] rounded-br-[6px] border border-[var(--kg-line)] bg-[var(--kg-surface-2)]"
+                                  : "rounded-none border-0 bg-transparent px-0 py-1"
                               )}
                             >
                               {streamingRow && message.content.length === 0 ? (
@@ -1961,7 +1965,7 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
 
       {/* ── Input bar ── */}
       <div
-        className="w-full shrink-0 border-t border-[var(--kg-line)] bg-[var(--kg-bg)] pt-3"
+        className="w-full shrink-0 bg-[var(--kg-bg)] pt-4"
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -1973,11 +1977,27 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
           outlineOffset: "-4px",
         }}
       >
-        <div className="mx-auto w-full max-w-2xl">
+        <div className="relative mx-auto w-full max-w-[720px]">
+          {/* Desktop picker opens upward, above the composer it belongs to. */}
+          {modelMenuOpen && !isMobile && (
+            <div
+              ref={dropdownPanelRef}
+              className="kg-enter absolute bottom-full left-0 right-0 z-50 mb-2 max-h-[min(60vh,calc(100dvh-220px))] overflow-y-auto rounded-[var(--kg-radius)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface)] p-2 shadow-[var(--kg-shadow-2)]"
+              style={{ boxShadow: "0 24px 60px rgba(0,0,0,0.55)" }}
+            >
+              <ModelPicker
+                models={availableModels}
+                hiddenModels={hiddenModels}
+                currentModelId={currentModel.id}
+                onSelect={handleModelChange}
+                onManageKeys={() => setLocation("/keys")}
+              />
+            </div>
+          )}
           <AssistantRuntimeProvider runtime={assistantRuntime}>
             <ComposerPrimitive.Root
               className={cn(
-                "flex w-full items-end gap-2 rounded-[var(--kg-radius)] border bg-[var(--kg-surface)] px-2.5 py-2 transition-[border-color,box-shadow] duration-150",
+                "flex w-full flex-col overflow-hidden rounded-[26px] border bg-[var(--kg-surface)] transition-[border-color,box-shadow] duration-150",
                 isDraggingOver
                   ? "border-[var(--kg-accent-line)]"
                   : "border-[var(--kg-line-strong)] focus-within:border-[var(--kg-accent-line)] focus-within:shadow-[0_0_0_3px_var(--kg-accent-soft)]"
@@ -1990,60 +2010,114 @@ export function ChatArea({ conversationId, onOpenSidebar, sidebarOpen = true }: 
                 className="hidden"
                 onChange={handleFileChange}
               />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                title="Attach image or file"
-                aria-label="Attach image or file"
-                className="kg-focus flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] text-[var(--kg-faint)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-muted)]"
-              >
-                <Paperclip className="h-4 w-4" />
-              </button>
 
               {attachedFile && (
-                <div className="flex max-w-[140px] shrink-0 items-center gap-1.5 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)] px-2 py-1">
-                  {previewUrl ? (
-                    <img src={previewUrl} alt="" className="h-7 w-7 shrink-0 rounded object-cover" />
-                  ) : (
-                    <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--kg-muted)]" />
-                  )}
-                  <span className="truncate text-[11px] text-[var(--kg-muted)]">{attachedFile.name}</span>
-                  <button
-                    type="button"
-                    onClick={clearAttachment}
-                    className="ml-auto shrink-0 text-[var(--kg-faint)] transition-colors hover:text-[var(--kg-text)]"
-                    aria-label="Remove attachment"
-                  >
-                    ×
-                  </button>
+                <div className="flex items-center px-3 pt-3">
+                  <div className="flex max-w-full items-center gap-2 rounded-[var(--kg-radius-sm)] border border-[var(--kg-line-strong)] bg-[var(--kg-surface-2)] px-2 py-1.5">
+                    {previewUrl ? (
+                      <img src={previewUrl} alt="" className="h-7 w-7 shrink-0 rounded object-cover" />
+                    ) : (
+                      <Paperclip className="h-3.5 w-3.5 shrink-0 text-[var(--kg-muted)]" aria-hidden />
+                    )}
+                    <span className="max-w-[220px] truncate text-[11.5px] text-[var(--kg-muted)]">{attachedFile.name}</span>
+                    <button
+                      type="button"
+                      onClick={clearAttachment}
+                      className="kg-focus ml-auto flex h-6 w-6 shrink-0 items-center justify-center rounded-[4px] text-[var(--kg-faint)] transition-colors hover:text-[var(--kg-text)]"
+                      aria-label="Remove attachment"
+                    >
+                      ×
+                    </button>
+                  </div>
                 </div>
               )}
 
               <ComposerPrimitive.Input
                 placeholder="Message Pit…"
-                minRows={1}
+                minRows={2}
                 maxRows={8}
                 data-testid="input-message"
                 aria-label="Message Pit"
-                className="max-h-40 min-h-[24px] min-w-0 flex-1 resize-none bg-transparent text-sm leading-relaxed text-[var(--kg-text)] outline-none placeholder:text-[var(--kg-faint)]"
+                className="max-h-40 min-h-[56px] w-full resize-none bg-transparent px-4 pt-4 pb-1 text-[15px] leading-relaxed text-[var(--kg-text)] outline-none placeholder:text-[var(--kg-faint)]"
               />
 
-              {isStreaming && streamingForConvId === conversationId ? (
-                <ComposerPrimitive.Cancel
-                  data-testid="button-stop"
-                  aria-label="Stop generating"
-                  title="Stop generating"
-                  className="kg-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--kg-radius-sm)] border border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)] transition-transform active:translate-y-px"
+              <div className="flex items-center gap-1.5 px-2 pb-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Attach image or file"
+                  aria-label="Attach image or file"
+                  className="kg-focus flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--kg-muted)] transition-colors hover:bg-[var(--kg-surface-2)] hover:text-[var(--kg-text)]"
                 >
-                  <Square className="h-3.5 w-3.5 fill-[var(--kg-accent)] text-[var(--kg-accent)]" />
-                </ComposerPrimitive.Cancel>
-              ) : (
-                <ComposerSendButton
-                  hasAttachment={Boolean(attachedFile)}
-                  disabled={!conversationId || modelUnroutable}
-                  onAttachmentOnly={() => sendFromComposer("")}
-                />
-              )}
+                  <Paperclip className="h-[18px] w-[18px]" aria-hidden />
+                </button>
+
+                <button
+                  ref={modelButtonRef}
+                  onClick={() => setModelMenuOpen((v) => !v)}
+                  disabled={isStreaming}
+                  data-testid="model-selector"
+                  aria-haspopup="listbox"
+                  aria-expanded={modelMenuOpen}
+                  className={cn(
+                    "kg-focus flex min-h-[40px] min-w-0 items-center gap-2 rounded-full border px-3 transition-colors disabled:opacity-40",
+                    modelMenuOpen
+                      ? "border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)]"
+                      : "border-transparent hover:bg-[var(--kg-surface-2)]"
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "h-1.5 w-1.5 shrink-0 rounded-full",
+                      modelHasKey ? "bg-[var(--kg-accent)]" : "bg-[var(--kg-danger)]",
+                      isStreaming && "kg-live"
+                    )}
+                    aria-hidden
+                  />
+                  {modelHasKey ? (
+                    <span className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-faint)] sm:inline">
+                      {providerLabel(currentModel.tag)}
+                    </span>
+                  ) : (
+                    <span
+                      className="kg-mono hidden text-[10px] uppercase tracking-[0.12em] text-[var(--kg-danger)] sm:inline"
+                      title={modelUnavailableReason}
+                      data-testid="model-unavailable"
+                    >
+                      {providerGap ? "Unroutable" : "No key"}
+                    </span>
+                  )}
+                  <span className="max-w-[130px] truncate text-[12.5px] font-medium text-[var(--kg-text)]">
+                    {currentModel.label}
+                  </span>
+                  <ChevronDown
+                    className={cn(
+                      "h-3 w-3 shrink-0 text-[var(--kg-faint)] transition-transform duration-200",
+                      modelMenuOpen && "rotate-180"
+                    )}
+                    aria-hidden
+                  />
+                </button>
+
+                <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                  {isStreaming && streamingForConvId === conversationId ? (
+                    <ComposerPrimitive.Cancel
+                      data-testid="button-stop"
+                      aria-label="Stop generating"
+                      title="Stop generating"
+                      className="kg-focus flex h-10 w-10 items-center justify-center rounded-full border border-[var(--kg-accent-line)] bg-[var(--kg-accent-soft)] transition-transform active:translate-y-px"
+                    >
+                      <Square className="h-3.5 w-3.5 fill-[var(--kg-accent)] text-[var(--kg-accent)]" aria-hidden />
+                    </ComposerPrimitive.Cancel>
+                  ) : (
+                    <ComposerSendButton
+                      hasAttachment={Boolean(attachedFile)}
+                      disabled={!conversationId || modelUnroutable}
+                      onAttachmentOnly={() => sendFromComposer("")}
+                    />
+                  )}
+                </div>
+              </div>
             </ComposerPrimitive.Root>
           </AssistantRuntimeProvider>
           <p className="kg-mono mt-2 text-center text-[9.5px] uppercase tracking-[0.14em] text-[var(--kg-faint)]">
